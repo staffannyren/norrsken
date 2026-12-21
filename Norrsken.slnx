@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/Orders/Orders.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Norrsken.AspNetCore/Norrsken.AspNetCore.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Browser.Tests/Browser.Tests.csproj" />
+    <Project Path="tests/Norrsken.Tests/Norrsken.Tests.csproj" />
+  </Folder>
+</Solution>

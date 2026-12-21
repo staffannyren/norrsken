@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "workspaces": [
+    "src/client",
+    "samples/*"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces"
+  }
+}
