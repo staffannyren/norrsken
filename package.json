@@ -4,6 +4,7 @@
     "src/core",
     "src/react",
     "src/solid",
+    "src/glimt",
     "samples/*"
   ],
   "engines": {

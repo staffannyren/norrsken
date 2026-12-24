@@ -1,6 +1,6 @@
 # Norrsken
 
-Ett ramverk för sidor i React eller SolidJS på ASP.NET Core. C# äger routing och data, och komponenterna äger allt som
+Ett ramverk för sidor i React, SolidJS eller C# på ASP.NET Core. C# äger routing och data, och komponenterna äger allt som
 syns. En endpoint returnerar en viewmodel, och Norrsken gör den till en sida som renderas på servern och tas över av
 React eller Solid i webbläsaren.
 
@@ -21,20 +21,43 @@ export default function Index({ orders }: OrdersIndex) {
 }
 ```
 
+Med Glimt skriver du även sidan i C#, med JSX:
+
+```csharp
+// Pages/Orders/Index.csjsx
+public static class Index
+{
+    public static View Page(OrdersIndex model)
+    {
+        var filter = Signal("");
+        return <main>
+            <input value={filter} oninput={e => filter.Value = e.Value} />
+            …
+        </main>;
+    }
+}
+```
+
 ## Kom igång
 
 Du behöver .NET 10 SDK och Node 22.18 eller senare. Node används bara för att bygga, inte i drift.
 
 ```sh
+dotnet tool restore
 npm install
 npm run build
 dotnet run --project samples/Orders
 ```
 
-Öppna http://localhost:5080/orders. Samma app med sidor i SolidJS startar du med
-`dotnet run --project samples/Orders.Solid`, och den finns på http://localhost:5081/orders.
+Samma app finns med tre sorters sidor. Byt projekt i det sista kommandot för att starta en annan.
 
-När du har ändrat i en TSX-fil kör du `npm run build` igen och startar om appen.
+| Projekt | Sidorna skrivs i | Adress |
+| --- | --- | --- |
+| `samples/Orders` | React | http://localhost:5080/orders |
+| `samples/Orders.Solid` | SolidJS | http://localhost:5081/orders |
+| `samples/Orders.Glimt` | C# med JSX | http://localhost:5082/orders |
+
+När du har ändrat i en sida kör du `npm run build` igen och startar om appen.
 
 ## Tester
 
@@ -49,18 +72,33 @@ gången. Sätt `CHROMIUM_PATH` om du vill använda en webbläsare som redan är 
 ## Så hänger det ihop
 
 - `src/Norrsken.AspNetCore` innehåller `AddNorrsken`, `UseNorrsken`, `MapPage` och poolen av V8-instanser som renderar.
-- `src/react` och `src/solid` är npm-paketen `@norrsken/react` och `@norrsken/solid`. En app väljer ett av dem.
+- `src/react` och `src/solid` är npm-paketen `@norrsken/react` och `@norrsken/solid`. En app väljer ett av dem,
+  eller Glimt.
+- `src/Norrsken.Glimt`, `src/Norrsken.Glimt.Generator` och `src/glimt` är tillsammans Glimt.
 - `src/core` är det som de två har gemensamt: Vite-bygget och det lilla som V8 saknar.
-- `samples/Orders` och `samples/Orders.Solid` är samma app med samma C#, men med sidor i React respektive SolidJS.
 
 Vite bygger sidorna två gånger: uppdelade i filer för webbläsaren (`dist/client`) och som en enda fil för servern
 (`dist/server.js`).
 
+### Glimt
+
+1. Generatorn tar hand om JSX i `.csjsx`-filerna, så att resten är vanlig C#. Fel i C# visas på rätt rad i filen.
+2. [Metano](https://github.com/danfma/metano) översätter C# till TypeScript i `obj/glimt`.
+3. Vite bygger resultatet som vanliga Solid-sidor.
+
+En sida är en klass med samma namn som filen och en metod som heter `Page`. Typer som används på båda sidor märks med
+`[Transpile]`, och viewmodellen läggs till i en `JsonSerializerContext`. Då är den samma typ i webbläsaren som på servern,
+med exakta `decimal` och riktiga datum.
+
+Bara en del av .NET går att översätta. `ToString("N2")`, `Regex` och `DateTime.Now` stoppar bygget, men `HttpClient` släpps
+igenom utan varning och fungerar inte. Det som saknas skriver du som JavaScript med `[Emit]`, se
+`samples/Orders.Glimt/Pages/Format.cs`. Editorer förstår ännu inte `.csjsx`.
+
 ## Bra att veta
 
-- I SolidJS sätter du sidans titel med `<Title>` från `@solidjs/meta`. I React räcker `<title>`.
+- I SolidJS sätter du sidans titel med `<Title>` från `@solidjs/meta`, och i Glimt med `<Title>`. I React räcker `<title>`.
 - `@norrsken/solid` använder SolidJS 1.9. Vite-tillägget för SolidJS 2 är fortfarande en förhandsversion.
 - V8 är inte Node. `fetch`, timers, `URL` och filsystem saknas när en sida renderas på servern. Hämta data i C#.
 - Variabler utanför komponenterna lever kvar mellan förfrågningar och delas av alla besökare. Lägg aldrig användardata där.
 - Viewmodeller skickas till webbläsaren i sin helhet, även fält som sidan inte visar.
-- `decimal` och `long` blir `number` i JavaScript och kan tappa precision.
+- I React och SolidJS blir `decimal` och `long` till `number`, som kan tappa precision.

@@ -1,0 +1,38 @@
+namespace Orders.Pages;
+
+public static class Index
+{
+    public static View Page(OrdersIndex model)
+    {
+        var filter = Signal("");
+        var filterId = UniqueId();
+        var visible = Memo(() => model.Orders
+            .Where(o => o.Customer.Contains(filter.Value, StringComparison.OrdinalIgnoreCase))
+            .ToList());
+
+        return <main>
+            <Title>Ordrar</Title>
+            <h1>Ordrar</h1>
+            <label for={filterId}>Sök kund</label>
+            <input id={filterId} value={filter} oninput={e => filter.Value = e.Value} />
+            <table>
+                <thead>
+                    <tr><th>Kund</th><th>Lagd</th><th>Status</th><th>Summa</th><th>Notering</th></tr>
+                </thead>
+                <tbody>
+                    {For(() => visible.Value, order => <Row order={order} />)}
+                </tbody>
+            </table>
+            <p>Visar {visible.Value.Count} av {model.Orders.Count}</p>
+        </main>;
+    }
+
+    static View Row(OrderRow order) =>
+        <tr>
+            <td>{order.Customer}</td>
+            <td>{order.Placed.InWords()}</td>
+            <td>{order.Status == OrderStatus.New ? "Ny" : "Skickad"}</td>
+            <td>{order.Total.AsAmount()} kr</td>
+            <td>{order.Note}</td>
+        </tr>;
+}

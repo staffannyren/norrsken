@@ -9,13 +9,13 @@ export type Pages = Record<string, unknown>
  */
 export function servePages<Component>(
   pages: Pages,
-  render: (page: { component: Component; props: any; lang: string }) => string,
+  render: (page: { component: Component; json: string; lang: string }) => string,
 ) {
   Object.assign(globalThis, {
-    __norrskenRender(name: string, props: string, lang: string) {
+    __norrskenRender(name: string, json: string, lang: string) {
       const page = pages[`/Pages/${name}.tsx`] as { default?: Component } | undefined
       if (!page?.default) throw new Error(`Pages/${name}.tsx is missing or has no default export.`)
-      return render({ component: page.default, props: JSON.parse(props), lang })
+      return render({ component: page.default, json, lang })
     },
   })
 }

@@ -1,0 +1,13 @@
+<Project>
+
+  <!-- What an app needs to have .csjsx files. It becomes part of the package when there is one. -->
+  <ItemGroup>
+    <AdditionalFiles Include="**\*.csjsx" Exclude="bin\**;obj\**;node_modules\**" />
+    <Using Include="Norrsken.Glimt" />
+    <Using Include="Norrsken.Glimt.Markup" Static="true" />
+    <Using Include="Norrsken.Glimt.Reactive" Static="true" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Norrsken.Glimt.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\Norrsken.Glimt.Generator\Norrsken.Glimt.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

@@ -7,6 +7,7 @@ public sealed class HydrationTests(BrowserFixture fixture) : IClassFixture<Brows
     [Theory]
     [InlineData("React")]
     [InlineData("Solid")]
+    [InlineData("Glimt")]
     public async Task The_browser_takes_over_the_page_without_errors(string app)
     {
         await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps[app] });
@@ -43,6 +44,7 @@ public sealed class HydrationTests(BrowserFixture fixture) : IClassFixture<Brows
     [Theory]
     [InlineData("React")]
     [InlineData("Solid")]
+    [InlineData("Glimt")]
     public async Task The_page_can_be_read_without_JavaScript(string app)
     {
         await using var context = await fixture.Browser.NewContextAsync(

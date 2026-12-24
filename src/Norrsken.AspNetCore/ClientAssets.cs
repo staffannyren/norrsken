@@ -12,7 +12,6 @@ namespace Norrsken;
 internal sealed class ClientAssets
 {
     public const string RequestPath = "/norrsken";
-    private const string Entry = "virtual:norrsken/browser";
 
     private readonly Lazy<Dictionary<string, Chunk>> _manifest;
 
@@ -29,7 +28,7 @@ internal sealed class ClientAssets
     public string HeadTags(string page)
     {
         var chunks = new List<Chunk>();
-        Collect(Entry, chunks);
+        Collect(_manifest.Value.First(c => c.Value.IsEntry).Key, chunks);
         Collect($"Pages/{page}.tsx", chunks);
 
         var html = new StringBuilder();
@@ -72,6 +71,7 @@ internal sealed class ClientAssets
     private sealed class Chunk
     {
         public required string File { get; init; }
+        public bool IsEntry { get; init; }
         public string[]? Css { get; init; }
         public string[]? Imports { get; init; }
     }

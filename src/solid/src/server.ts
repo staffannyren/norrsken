@@ -14,12 +14,13 @@ Object.assign(globalThis, {
   },
 })
 
-export const serve = (pages: Pages) =>
-  servePages<Component<any>>(pages, ({ component, props, lang }) => {
+/** @param read Turns the view model into props. */
+export const serve = (pages: Pages, read: (json: string) => any = JSON.parse) =>
+  servePages<Component<any>>(pages, ({ component, json, lang }) => {
     try {
       // Solid adds what the page has in <Title>, <Meta> and <Link> before </head>.
       return renderToString(() =>
-        ssr(document, escape(lang), generateHydrationScript(), Page(component, props) as any))
+        ssr(document, escape(lang), generateHydrationScript(), Page(component, read(json)) as any))
     } finally {
       cleanups.splice(0).forEach(run => run())
     }
