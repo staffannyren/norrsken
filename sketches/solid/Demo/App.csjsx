@@ -1,0 +1,61 @@
+namespace Demo;
+
+public static class App
+{
+    public record Todo(int Id, string Text);
+
+    public static View Root() =>
+        <main>
+            <h1>SolidJS i C#</h1>
+            <Card title="Räknare">
+                <Counter start={3} />
+            </Card>
+            <Card title="Att göra">
+                <Todos />
+            </Card>
+        </main>;
+
+    static View Card(string title, View children) =>
+        <section>
+            <h2>{title}</h2>
+            {children}
+        </section>;
+
+    static View Counter(int start)
+    {
+        var count = Signal(start);
+
+        return <>
+            <button id="count" onclick={() => count.Value++}>Klick {count}</button>
+            <p class={count.Value > 5 ? "many" : null}>Dubbelt: {count.Value * 2}</p>
+        </>;
+    }
+
+    static View Todos()
+    {
+        var todos = Signal<Todo[]>([new(1, "Läsa skissen"), new(2, "Fira jul")]);
+        var text = Signal("");
+        var nextId = 3;
+
+        void Add()
+        {
+            if (text.Value.Length < 2) return;
+            todos.Value = [.. todos.Value, new(nextId++, text.Value)];
+            text.Value = "";
+        }
+
+        return <>
+            <input aria-label="Ny uppgift" value={text} oninput={e => text.Value = e.Value} />
+            <button onclick={Add} disabled={text.Value.Length < 2}>Lägg till</button>
+            <button onclick={() => todos.Value = [.. todos.Value.Reverse()]}>Vänd</button>
+            <ul>
+                {For(() => todos.Value, todo =>
+                    <li>
+                        {todo.Text}{" "}
+                        <button onclick={() => todos.Value = [.. todos.Value.Where(t => t != todo)]}>Klar</button>
+                    </li>)}
+            </ul>
+            <p>{todos.Value.Length == 0 ? <em>Allt är klart!</em> : $"{todos.Value.Length} kvar"}</p>
+        </>;
+    }
+}

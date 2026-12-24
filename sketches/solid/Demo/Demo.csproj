@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>full</TrimMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Solid.Markup" Static="true" />
+    <Using Include="Solid.Reactive" Static="true" />
+    <Using Include="Solid" />
+    <AdditionalFiles Include="**/*.csjsx" />
+    <ProjectReference Include="..\Solid\Solid.csproj" />
+    <ProjectReference Include="..\Solid.Generator\Solid.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

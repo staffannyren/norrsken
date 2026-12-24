@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Solid" />
+    <Using Include="Solid.Markup" Static="true" />
+    <Using Include="Solid.Reactive" Static="true" />
+    <Using Include="Xunit" />
+    <ProjectReference Include="..\Solid\Solid.csproj" />
+    <ProjectReference Include="..\Solid.Generator\Solid.Generator.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Demo/Demo.csproj" />
+  <Project Path="Solid.Generator/Solid.Generator.csproj" />
+  <Project Path="Solid/Solid.csproj" />
+  <Project Path="Tests/Tests.csproj" />
+</Solution>
