@@ -75,7 +75,7 @@ gången. Sätt `CHROMIUM_PATH` om du vill använda en webbläsare som redan är 
 - `src/react` och `src/solid` är npm-paketen `@norrsken/react` och `@norrsken/solid`. En app väljer ett av dem,
   eller Glimt.
 - `src/Norrsken.Glimt`, `src/Norrsken.Glimt.Generator` och `src/glimt` är tillsammans Glimt.
-- `src/core` är det som de två har gemensamt: Vite-bygget och det lilla som V8 saknar.
+- `src/core` är det som npm-paketen har gemensamt: Vite-bygget och det lilla som V8 saknar.
 
 Vite bygger sidorna två gånger: uppdelade i filer för webbläsaren (`dist/client`) och som en enda fil för servern
 (`dist/server.js`).
