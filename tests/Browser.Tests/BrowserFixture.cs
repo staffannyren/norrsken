@@ -1,23 +1,26 @@
+extern alias solid;
+
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Playwright;
 
 namespace Browser.Tests;
 
-/// <summary>Runs the sample app on a real port, and a browser to visit it with.</summary>
+/// <summary>Runs the sample apps on real ports, and a browser to visit them with.</summary>
 public sealed class BrowserFixture : IAsyncLifetime
 {
-    private readonly WebApplicationFactory<Program> _app = new();
+    private readonly WebApplicationFactory<Program> _react = new();
+    private readonly WebApplicationFactory<solid::Program> _solid = new();
     private IPlaywright? _playwright;
 
     public IBrowser Browser { get; private set; } = null!;
 
-    public string BaseUrl { get; private set; } = null!;
+    /// <summary>The address of each sample app, by the name of what its pages are written in.</summary>
+    public Dictionary<string, string> Apps { get; } = [];
 
     public async ValueTask InitializeAsync()
     {
-        _app.UseKestrel(0);
-        _app.StartServer();
-        BaseUrl = _app.ClientOptions.BaseAddress.ToString();
+        Apps["React"] = Start(_react);
+        Apps["Solid"] = Start(_solid);
 
         // Set CHROMIUM_PATH to use a browser that is already installed.
         var path = Environment.GetEnvironmentVariable("CHROMIUM_PATH");
@@ -38,6 +41,14 @@ public sealed class BrowserFixture : IAsyncLifetime
         }
 
         _playwright?.Dispose();
-        await _app.DisposeAsync();
+        await _react.DisposeAsync();
+        await _solid.DisposeAsync();
+    }
+
+    private static string Start<T>(WebApplicationFactory<T> app) where T : class
+    {
+        app.UseKestrel(0);
+        app.StartServer();
+        return app.ClientOptions.BaseAddress.ToString();
     }
 }

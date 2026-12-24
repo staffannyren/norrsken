@@ -4,10 +4,12 @@ namespace Browser.Tests;
 
 public sealed class HydrationTests(BrowserFixture fixture) : IClassFixture<BrowserFixture>
 {
-    [Fact]
-    public async Task React_takes_over_the_page_without_errors()
+    [Theory]
+    [InlineData("React")]
+    [InlineData("Solid")]
+    public async Task The_browser_takes_over_the_page_without_errors(string app)
     {
-        await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.BaseUrl });
+        await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps[app] });
         var page = await context.NewPageAsync();
         var problems = new List<string>();
         page.PageError += (_, error) => problems.Add(error);
@@ -20,9 +22,11 @@ public sealed class HydrationTests(BrowserFixture fixture) : IClassFixture<Brows
             }
         };
 
-        // Marks the server's heading, to see that React keeps the element instead of making a new one.
-        await page.AddInitScriptAsync(
-            "document.addEventListener('DOMContentLoaded', () => { document.querySelector('h1').fromServer = true })");
+        // Marks elements from the server, to see that the browser keeps them instead of making new ones.
+        await page.AddInitScriptAsync("""
+            document.addEventListener('DOMContentLoaded', () =>
+              document.querySelectorAll('h1, tbody tr').forEach(e => { e.fromServer = true }))
+            """);
         await page.GotoAsync("/orders");
         await Assertions.Expect(page.GetByRole(AriaRole.Row)).ToHaveCountAsync(5);
 
@@ -30,16 +34,19 @@ public sealed class HydrationTests(BrowserFixture fixture) : IClassFixture<Brows
 
         await Assertions.Expect(page.GetByRole(AriaRole.Row)).ToHaveCountAsync(2);
         await Assertions.Expect(page.GetByText("Visar 1 av 4")).ToBeVisibleAsync();
-        Assert.True(await page.EvaluateAsync<bool>("document.querySelector('h1').fromServer === true"));
+        Assert.True(await page.EvaluateAsync<bool>(
+            "[...document.querySelectorAll('h1, tbody tr')].every(e => e.fromServer)"));
         Assert.Equal(1, await page.Locator("title").CountAsync());
         Assert.Empty(problems);
     }
 
-    [Fact]
-    public async Task The_page_can_be_read_without_JavaScript()
+    [Theory]
+    [InlineData("React")]
+    [InlineData("Solid")]
+    public async Task The_page_can_be_read_without_JavaScript(string app)
     {
         await using var context = await fixture.Browser.NewContextAsync(
-            new() { BaseURL = fixture.BaseUrl, JavaScriptEnabled = false });
+            new() { BaseURL = fixture.Apps[app], JavaScriptEnabled = false });
         var page = await context.NewPageAsync();
 
         await page.GotoAsync("/orders");

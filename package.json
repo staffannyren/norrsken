@@ -1,7 +1,9 @@
 {
   "private": true,
   "workspaces": [
-    "src/client",
+    "src/core",
+    "src/react",
+    "src/solid",
     "samples/*"
   ],
   "engines": {

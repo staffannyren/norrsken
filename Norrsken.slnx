@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/samples/">
+    <Project Path="samples/Orders.Solid/Orders.Solid.csproj" />
     <Project Path="samples/Orders/Orders.csproj" />
   </Folder>
   <Folder Name="/src/">

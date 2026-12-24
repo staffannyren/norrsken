@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\samples\Orders\Orders.csproj" />
+    <ProjectReference Include="..\..\samples\Orders.Solid\Orders.Solid.csproj" Aliases="solid" />
   </ItemGroup>
 
 </Project>

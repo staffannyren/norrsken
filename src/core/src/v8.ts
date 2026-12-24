@@ -1,5 +1,5 @@
-// V8 has the JavaScript language but not the web APIs. These are the ones that React DOM needs to load and to log.
-// Import this file before React.
+// V8 has the JavaScript language but not the web APIs. These are the ones that React and Solid need to load and to log.
+// Import this file before them.
 
 declare const __norrskenLog: (level: string, message: string) => void
 
