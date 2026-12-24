@@ -16,13 +16,20 @@ public sealed class JsxGenerator : IIncrementalGenerator
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var files = context.AdditionalTextsProvider.Where(f => f.Path.EndsWith(".csjsx"));
-        context.RegisterSourceOutput(files, static (output, file) =>
+        var isTsx = context.AnalyzerConfigOptionsProvider.Select(static (options, _) =>
+            options.GlobalOptions.TryGetValue("build_property.SolidTarget", out var target) && target == "TypeScript");
+        context.RegisterSourceOutput(files.Combine(isTsx), static (output, input) =>
         {
+            var (file, isTsx) = input;
             var source = file.GetText(output.CancellationToken)!;
             try
             {
-                var code = $"#nullable enable\n#line 1 \"{file.Path}\"\n" + new JsxLowering(source.ToString()).Run();
-                output.AddSource(Path.GetFileNameWithoutExtension(file.Path) + ".g.cs", SourceText.From(code, Encoding.UTF8));
+                var name = Path.GetFileNameWithoutExtension(file.Path);
+                var lowering = isTsx
+                    ? new TsxLowering(source.ToString(), $"{name}Markup")
+                    : new JsxLowering(source.ToString());
+                var code = $"#nullable enable\n#line 1 \"{file.Path}\"\n" + lowering.Run();
+                output.AddSource(name + ".g.cs", SourceText.From(code, Encoding.UTF8));
             }
             catch (JsxException e)
             {

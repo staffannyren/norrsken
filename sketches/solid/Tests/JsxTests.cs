@@ -22,6 +22,16 @@ public class JsxTests
     public void Leaves_other_code_alone(string source) => Assert.Equal(source, new JsxLowering(source).Run());
 
     [Fact]
+    public void Lowers_markup_to_TSX_for_Metano()
+    {
+        var code = new TsxLowering("return <><input value={a} /><b onclick={Save}>$1 {n + 1}</b></>;", "X").Run();
+
+        Assert.StartsWith("return X.View0(Attribute(Show(a)), On(Save), Show(n + 1));", code);
+        Assert.Contains("""Emit("<><input value={$0} /><b onclick={$1}>&#36;1 {$2}</b></>")""", code);
+        Assert.Contains("View View0(object? hole0, object? hole1, object? hole2)", code);
+    }
+
+    [Fact]
     public void Keeps_code_on_its_line()
     {
         const string source = "x = <div\n  class={a}\n>\n  text\n  {b}\n  <Row\n    id={c}\n  />\n</div>;\ny = d;";

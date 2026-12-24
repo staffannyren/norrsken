@@ -17,6 +17,8 @@ static View Counter(int start)
 
 Komponenten körs en gång. När `count` ändras körs bara de hål som läser den, och de skriver direkt till sin plats i sidan.
 
+Det finns också [en version som översätts till TypeScript](../solid-ts) och körs av SolidJS.
+
 ## Delarna
 
 - `Solid` innehåller signaler, mallar och renderare. Den fungerar även utan JSX, med vanlig C#: `Html($"<b>{count}</b>")`.

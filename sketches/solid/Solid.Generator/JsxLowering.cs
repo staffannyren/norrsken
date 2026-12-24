@@ -16,14 +16,17 @@ public sealed class JsxException(string message, int position) : Exception(messa
 /// Rewrites markup to <c>Html($"...")</c> and component tags to method calls. Line numbers stay the same, so that
 /// the C# compiler's errors point at the right line in the original file.
 /// </summary>
-public sealed class JsxLowering(string source)
+public class JsxLowering(string source)
 {
     private static readonly HashSet<string> Void =
         ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
 
     private int _position;
 
-    public string Run() => Code(end: null);
+    public virtual string Run() => Code(end: null);
+
+    /// <summary>Decides what C# the markup becomes.</summary>
+    private protected virtual MarkupWriter CreateWriter(int line) => new HtmlWriter(line);
 
     /// <summary>Copies C# up to the bracket that closes the current one, and rewrites the markup on the way.</summary>
     private string Code(char? end)
@@ -99,12 +102,12 @@ public sealed class JsxLowering(string source)
             return ComponentCall();
         }
 
-        var html = new Interpolation(Line);
+        var html = CreateWriter(Line);
         Element(html);
         return html.Finish(Line);
     }
 
-    private void Element(Interpolation html)
+    private void Element(MarkupWriter html)
     {
         var start = _position;
         _position++;
@@ -120,7 +123,7 @@ public sealed class JsxLowering(string source)
             if (At("/>"))
             {
                 _position += 2;
-                html.Text(Void.Contains(name) ? ">" : $"></{name}>");
+                html.Text(Void.Contains(name) ? html.VoidEnd : $"></{name}>");
                 return;
             }
 
@@ -146,7 +149,7 @@ public sealed class JsxLowering(string source)
             html.Text("=");
             if (At("{"))
             {
-                Hole(html, isEvent: attribute.StartsWith("on"));
+                Hole(html, attribute.StartsWith("on") ? HoleKind.Event : HoleKind.Attribute);
             }
             else
             {
@@ -154,23 +157,19 @@ public sealed class JsxLowering(string source)
             }
         }
 
-        if (name.Length > 0)
+        if (Void.Contains(name))
         {
-            html.Text(">");
-            if (Void.Contains(name))
-            {
-                return;
-            }
+            html.Text(html.VoidEnd);
+            return;
         }
+
+        html.Text(name.Length > 0 ? ">" : html.FragmentStart);
 
         Children(html, name, start);
-        if (name.Length > 0)
-        {
-            html.Text($"</{name}>");
-        }
+        html.Text(name.Length > 0 ? $"</{name}>" : html.FragmentEnd);
     }
 
-    private void Children(Interpolation html, string name, int start)
+    private void Children(MarkupWriter html, string name, int start)
     {
         while (true)
         {
@@ -203,12 +202,12 @@ public sealed class JsxLowering(string source)
 
             if (At("{"))
             {
-                Hole(html, isEvent: false);
+                Hole(html, HoleKind.Content);
             }
             else if (char.IsUpper(source[_position + 1]))
             {
                 var line = Line;
-                html.Hole(line, ComponentCall());
+                html.Hole(line, ComponentCall(), HoleKind.Content, isFixed: true);
             }
             else
             {
@@ -217,8 +216,7 @@ public sealed class JsxLowering(string source)
         }
     }
 
-    /// <summary>Like in Solid, an expression in a hole becomes a function, so that only the hole runs again.</summary>
-    private void Hole(Interpolation html, bool isEvent)
+    private void Hole(MarkupWriter html, HoleKind kind)
     {
         var line = Line;
         var code = Braces();
@@ -228,8 +226,7 @@ public sealed class JsxLowering(string source)
             return;
         }
 
-        var isValue = isEvent || expression is LambdaExpressionSyntax or LiteralExpressionSyntax;
-        html.Hole(line, isValue ? code : $"() => ({code})");
+        html.Hole(line, code, kind, isFixed: expression is LambdaExpressionSyntax or LiteralExpressionSyntax);
     }
 
     private string ComponentCall()
@@ -253,8 +250,10 @@ public sealed class JsxLowering(string source)
             if (At(">"))
             {
                 _position++;
-                var children = new Interpolation(Line);
+                var children = CreateWriter(Line);
+                children.Text(children.FragmentStart);
                 Children(children, name, start);
+                children.Text(children.FragmentEnd);
                 call.Write($"{separator}children: {children.Finish(Line)}");
                 break;
             }
@@ -371,49 +370,4 @@ public sealed class JsxLowering(string source)
     }
 
     private JsxException Error(string message) => new(message, Math.Min(_position, source.Length));
-
-    /// <summary>Writes code and keeps it on the same lines as in the source.</summary>
-    private class LineWriter(int line)
-    {
-        private readonly StringBuilder _output = new();
-        private int _line = line;
-
-        public void MoveTo(int line)
-        {
-            _output.Append('\n', Math.Max(0, line - _line));
-            _line = Math.Max(_line, line);
-        }
-
-        public void Write(string code)
-        {
-            _output.Append(code);
-            _line += code.Count(c => c == '\n');
-        }
-
-        public override string ToString() => _output.ToString();
-    }
-
-    /// <summary>Builds <c>Html($"...")</c>. A hole is the only place in the string where a line can break.</summary>
-    private sealed class Interpolation : LineWriter
-    {
-        public Interpolation(int line) : base(line) => Write("Html($\"");
-
-        public void Text(string text) =>
-            Write(SymbolDisplay.FormatLiteral(text, false).Replace("\"", "\\\"").Replace("{", "{{").Replace("}", "}}"));
-
-        public void Hole(int line, string code)
-        {
-            Write("{");
-            MoveTo(line);
-            Write($"({code})}}");
-        }
-
-        public string Finish(int line)
-        {
-            Write("\"");
-            MoveTo(line);
-            Write(")");
-            return ToString();
-        }
-    }
 }
