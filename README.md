@@ -1,8 +1,8 @@
 # Norrsken
 
 Ett ramverk för sidor i React eller SolidJS på ASP.NET Core. C# äger routing och data, och komponenterna äger allt som
-syns. En endpoint returnerar en
-viewmodel, och Norrsken gör den till en sida som renderas på servern och tas över av React eller Solid i webbläsaren.
+syns. En endpoint returnerar en viewmodel, och Norrsken gör den till en sida som renderas på servern och tas över av
+React eller Solid i webbläsaren.
 
 Norrsken är ett arbetsnamn, och inget är publicerat på NuGet eller npm.
 
