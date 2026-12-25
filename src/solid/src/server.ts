@@ -19,7 +19,7 @@ export const serve = (pages: Pages) =>
     try {
       // Solid adds what the page has in <Title>, <Meta> and <Link> before </head>.
       return renderToString(() =>
-        ssr(document, escape(lang), generateHydrationScript(), Page(component, props) as any))
+        ssr(document, escape(lang), generateHydrationScript(), escape(Page(component, props) as any)))
     } finally {
       cleanups.splice(0).forEach(run => run())
     }
