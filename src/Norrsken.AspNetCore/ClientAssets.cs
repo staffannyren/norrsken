@@ -14,22 +14,50 @@ internal sealed class ClientAssets
     public const string RequestPath = "/norrsken";
 
     private readonly Lazy<Dictionary<string, Chunk>> _manifest;
+    private readonly string _metafile;
 
     public ClientAssets(IOptions<NorrskenOptions> options, IWebHostEnvironment environment)
     {
         Directory = Path.Combine(environment.ContentRootPath, options.Value.BuildPath, "client");
-        _manifest = new(() => JsonSerializer.Deserialize<Dictionary<string, Chunk>>(
+        _metafile = Path.Combine(Directory, "meta.json");
+        _manifest = new(() => File.Exists(_metafile) ? ReadMetafile() : JsonSerializer.Deserialize<Dictionary<string, Chunk>>(
             File.ReadAllText(Path.Combine(Directory, ".vite", "manifest.json")), JsonSerializerOptions.Web)!);
     }
 
     public string Directory { get; }
 
+    /// <summary>Reads what esbuild tells about a build of pages in C#, as if Vite had written it.</summary>
+    private Dictionary<string, Chunk> ReadMetafile()
+    {
+        const string Pages = "obj/glimt/Pages/";
+        var outputs = JsonSerializer.Deserialize<Metafile>(File.ReadAllText(_metafile), JsonSerializerOptions.Web)!.Outputs;
+        return outputs.Where(o => o.Key.EndsWith(".js")).ToDictionary(
+            // What a page imports when it needs it also has an entry point.
+            o => o.Value.EntryPoint?.StartsWith(Pages) is true ? o.Value.EntryPoint[(Pages.Length - "Pages/".Length)..] : o.Key,
+            o => new Chunk
+            {
+                File = Name(o.Key),
+                Css = o.Value.CssBundle is { } css ? [Name(css)] : [],
+                Imports = [.. o.Value.Imports.Where(i => i.Kind == "import-statement").Select(i => i.Path)],
+            });
+
+        static string Name(string path) => path[path.LastIndexOf("assets/", StringComparison.Ordinal)..];
+    }
+
     /// <summary>The tags that belong in the document's head for the given page.</summary>
     public string HeadTags(string page)
     {
         var chunks = new List<Chunk>();
-        Collect(_manifest.Value.First(c => c.Value.IsEntry).Key, chunks);
-        Collect($"Pages/{page}.tsx", chunks);
+        if (_manifest.Value.ContainsKey($"Pages/{page}.ts"))
+        {
+            // A page in C# is its own entry.
+            Collect($"Pages/{page}.ts", chunks);
+        }
+        else
+        {
+            Collect(_manifest.Value.First(c => c.Value.IsEntry).Key, chunks);
+            Collect($"Pages/{page}.tsx", chunks);
+        }
 
         var html = new StringBuilder();
         foreach (var css in chunks.SelectMany(c => c.Css ?? []).Distinct())
@@ -67,6 +95,12 @@ internal sealed class ClientAssets
     }
 
     private static string Url(string file) => HtmlEncoder.Default.Encode($"{RequestPath}/{file}");
+
+    private sealed record Metafile(Dictionary<string, MetafileOutput> Outputs);
+
+    private sealed record MetafileOutput(string? EntryPoint, string? CssBundle, MetafileImport[] Imports);
+
+    private sealed record MetafileImport(string Path, string Kind);
 
     private sealed class Chunk
     {

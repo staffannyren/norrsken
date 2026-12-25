@@ -1,6 +1,15 @@
 <Project>
 
   <!-- What an app needs to have .csjsx files. It becomes part of the package when there is one. -->
+  <PropertyGroup>
+    <GlimtMetanoVersion>5.1.1</GlimtMetanoVersion>
+    <GlimtEsbuildVersion>0.28.1</GlimtEsbuildVersion>
+    <GlimtClient>$(MSBuildThisFileDirectory)client/</GlimtClient>
+    <!-- Where the translated code goes, and what is built from it. -->
+    <GlimtOutput>obj/glimt/</GlimtOutput>
+    <GlimtDist>dist/client/</GlimtDist>
+  </PropertyGroup>
+
   <ItemGroup>
     <AdditionalFiles Include="**\*.csjsx" Exclude="bin\**;obj\**;node_modules\**" />
     <Using Include="Norrsken.Glimt" />
@@ -8,6 +17,67 @@
     <Using Include="Norrsken.Glimt.Reactive" Static="true" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)Norrsken.Glimt.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)..\Norrsken.Glimt.Generator\Norrsken.Glimt.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <!-- Metano translates C# to TypeScript, and esbuild makes JavaScript of it. Both are run by the target below. -->
+    <PackageDownload Include="Metano.Compiler.TypeScript" Version="[$(GlimtMetanoVersion)]" />
+    <PackageDownload Include="ESBuild.MSBuild" Version="[$(GlimtEsbuildVersion)]" />
   </ItemGroup>
+
+  <Target Name="GlimtFiles">
+    <ItemGroup>
+      <_GlimtPage Include="Pages\**\*.csjsx" />
+      <_GlimtInput Include="@(_GlimtPage);Pages\**\*.css;@(IntermediateAssembly);$(GlimtClient)**\*;$(MSBuildThisFileFullPath)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Builds the pages for the browser. It only runs when something has changed. -->
+  <Target Name="GlimtBuild" AfterTargets="Build" DependsOnTargets="GlimtFiles" Inputs="@(_GlimtInput)" Outputs="$(GlimtDist)meta.json">
+    <PropertyGroup>
+      <_GlimtMetano>$(NuGetPackageRoot)metano.compiler.typescript/$(GlimtMetanoVersion)/tools/net10.0/any/Metano.Compiler.TypeScript.dll</_GlimtMetano>
+      <_GlimtOs Condition="$([MSBuild]::IsOSPlatform('Windows'))">win</_GlimtOs>
+      <_GlimtOs Condition="$([MSBuild]::IsOSPlatform('Linux'))">linux</_GlimtOs>
+      <_GlimtOs Condition="$([MSBuild]::IsOSPlatform('OSX'))">osx</_GlimtOs>
+      <_GlimtArchitecture>$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</_GlimtArchitecture>
+      <_GlimtEsbuild>$(NuGetPackageRoot)esbuild.msbuild/$(GlimtEsbuildVersion)/tools/$(_GlimtOs)-$(_GlimtArchitecture)/esbuild</_GlimtEsbuild>
+      <_GlimtMinify Condition="'$(Configuration)' != 'Debug'">--minify</_GlimtMinify>
+    </PropertyGroup>
+
+    <RemoveDir Directories="$(GlimtOutput);$(GlimtDist)" />
+    <!-- C# that has no counterpart in TypeScript is a warning in Metano, and would fail in the browser. -->
+    <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; &quot;$(_GlimtMetano)&quot; -p &quot;$(MSBuildProjectFullPath)&quot; -o &quot;$(GlimtOutput)src&quot; --property Configuration=$(Configuration) --no-cache --skip-package-json --warn-as-error" StandardOutputImportance="low" />
+
+    <!-- One entry per page. The generator has written what it imports. A file without that is a component that pages use. -->
+    <ItemGroup>
+      <_GlimtEntry Include="@(_GlimtPage)">
+        <Page>$([System.IO.Path]::ChangeExtension('%(Identity)', null).Replace('\', '/'))</Page>
+        <Id>$([System.Text.RegularExpressions.Regex]::Replace($([System.IO.Path]::ChangeExtension('%(Identity)', null)), '[^\p{L}\p{Nd}]', '_'))</Id>
+      </_GlimtEntry>
+      <_GlimtEntry>
+        <Render>$(MSBuildProjectDirectory)/$(GlimtOutput)src/norrsken/glimt/pages/$([System.String]::new('%(_GlimtEntry.Id)').ToLowerInvariant()).ts</Render>
+        <Css>$(MSBuildProjectDirectory)/%(_GlimtEntry.Page).css</Css>
+        <Import></Import>
+      </_GlimtEntry>
+      <_GlimtEntry Condition="Exists('%(_GlimtEntry.Css)')">
+        <Import>import "$([System.String]::new('%(_GlimtEntry.Css)').Replace('\', '/'))"</Import>
+      </_GlimtEntry>
+      <_GlimtEntry Remove="@(_GlimtEntry)" Condition="!Exists('%(_GlimtEntry.Render)')" />
+    </ItemGroup>
+    <Error Condition="'@(_GlimtPage)' != '' And '@(_GlimtEntry)' == ''" Text="None of the .csjsx files became a page in the browser. A page needs a view model with [Page(&quot;...&quot;)] that has the file's path below Pages." />
+    <WriteLinesToFile File="$(GlimtOutput)%(_GlimtEntry.Page).ts" Overwrite="true" Lines="%(_GlimtEntry.Import);import { %(_GlimtEntry.Id) } from &quot;$([System.String]::new('%(_GlimtEntry.Render)').Replace('\', '/'))&quot;;import { start } from &quot;@norrsken/glimt&quot;;start(%(_GlimtEntry.Id).render)" />
+
+    <PropertyGroup>
+      <_GlimtEntries>@(_GlimtEntry->'&quot;$(GlimtOutput)%(Page).ts&quot;', ' ')</_GlimtEntries>
+      <_GlimtVendor>$(GlimtClient)vendor/</_GlimtVendor>
+      <_GlimtAliases>&quot;--alias:@norrsken/glimt=$(GlimtClient)index.ts&quot; &quot;--alias:metano-runtime=$(_GlimtVendor)metano-runtime&quot; &quot;--alias:@js-temporal/polyfill=$(_GlimtVendor)temporal/index.js&quot; &quot;--alias:decimal.js=$(_GlimtVendor)decimal.mjs&quot; &quot;--alias:jsbi=$(_GlimtVendor)jsbi.mjs&quot;</_GlimtAliases>
+    </PropertyGroup>
+    <Exec Condition="'@(_GlimtEntry)' != ''" Command="&quot;$(_GlimtEsbuild)&quot; $(_GlimtEntries) --bundle --splitting --format=esm --target=es2022 --charset=utf8 $(_GlimtMinify) $(_GlimtAliases) --outbase=$(GlimtOutput)Pages --outdir=$(GlimtDist)assets --entry-names=[name]-[hash] --chunk-names=[name]-[hash] --asset-names=[name]-[hash] --metafile=$(GlimtDist)meta.json --log-level=warning" />
+  </Target>
+
+  <!-- The browser's files go with the published app. -->
+  <Target Name="GlimtPublish" AfterTargets="ComputeResolvedFilesToPublishList" DependsOnTargets="GlimtBuild">
+    <ItemGroup>
+      <_GlimtPublished Include="$(GlimtDist)**\*" />
+      <ResolvedFileToPublish Include="@(_GlimtPublished)" RelativePath="$(GlimtDist)%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 
 </Project>

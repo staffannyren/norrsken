@@ -38,7 +38,7 @@ public sealed class PageResult : IResult, IStatusCodeHttpResult, IValueHttpResul
         var options = services.GetRequiredService<IOptions<NorrskenOptions>>().Value;
         var props = JsonSerializer.Serialize(Value, Value.GetType(), services.GetRequiredService<PageJson>().Options);
         var head = services.GetRequiredService<ClientAssets>().HeadTags(_page.Name);
-        var dotNetPage = _page.UseV8 || options.UseV8 ? null : services.GetRequiredService<DotNetPages>().Find(Value.GetType());
+        var dotNetPage = services.GetRequiredService<DotNetPages>().Find(Value.GetType());
         var html = dotNetPage is not null
             ? dotNetPage.Render(Value, options.Language)
             : await services.GetRequiredService<PageRenderer>().RenderAsync(_page.Name, props, options.Language, httpContext.RequestAborted);

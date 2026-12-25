@@ -34,7 +34,7 @@ public static class Cases
                 <textarea rows="3">{model.Name}</textarea>
                 <select><option value="1" selected={model.Yes}>One</option></select>
             </form>
-            <svg viewBox="0 0 10 10"><linearGradient gradientUnits="userSpaceOnUse" /><path d={model.Name} /></svg>
+            <svg viewBox="0 0 10 10"><linearGradient gradientUnits="userSpaceOnUse" /><path d={"M0 0h" + model.Count} class={model.Name} /></svg>
             {model.Yes ? <b>yes {model.Name}</b> : <i>no</i>}
             {model.Yes ? null : <i>no</i>}
             {model.Name}

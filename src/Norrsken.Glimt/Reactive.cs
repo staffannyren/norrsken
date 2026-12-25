@@ -22,7 +22,7 @@ public sealed class Memo<T>
     public T Value { get; }
 }
 
-/// <summary>SolidJS's reactive functions. Meant for <c>using static</c>. The server renders once, so there nothing reacts.</summary>
+/// <summary>Functions for values that change. Meant for <c>using static</c>. The server renders once, so there nothing reacts.</summary>
 [Ignore]
 public static class Reactive
 {
@@ -35,14 +35,14 @@ public static class Reactive
     public static Memo<T> Memo<T>(Func<T> compute) => new(compute());
 
     /// <summary>Runs in the browser when the view is in place, and again when a signal that it read has changed.</summary>
-    [Import("createEffect", "solid-js")]
+    [Import("effect", "@norrsken/glimt")]
     public static void Effect(Action run) { }
 
     /// <summary>Runs when the view is removed, or before the surrounding effect runs again.</summary>
-    [Import("onCleanup", "solid-js")]
+    [Import("onCleanup", "@norrsken/glimt")]
     public static void OnCleanup(Action cleanup) { }
 
     /// <summary>Makes several changes and updates the view once.</summary>
-    [Import("batch", "solid-js")]
+    [Import("batch", "@norrsken/glimt")]
     public static void Batch(Action change) => change();
 }

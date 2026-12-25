@@ -5,24 +5,40 @@ namespace Norrsken.Glimt.Tests;
 public class JsxLoweringTests
 {
     [Theory]
-    [InlineData("return <p>Hej</p>;", "return X.View0(Key());", "<p>Hej</p>")]
-    [InlineData("return <br/>;", "return X.View0(Key());", "<br />")]
-    [InlineData("x = <a href=\"/\" title={t}>{n + 1}</a>;", "x = X.View0(Key(), Attribute(Show(t)), Value(Show(n + 1)));", "<a href=\"/\" title={$1}>{$2}</a>")]
-    [InlineData("x = <b onclick={Save}>{\"}\"}</b>;", "x = X.View0(Key(), On(Save), Show(\"}\"));", "<b onclick={$1}>{$2}</b>")]
-    [InlineData("return <><i>$1</i></>;", "return X.View0(Key());", "<><i>&#36;1</i></>")]
-    [InlineData("return <p>{/* later */}</p>;", "return X.View0(Key());", "<p></p>")]
-    public void Splits_markup_into_a_call_and_TSX(string source, string code, string tsx)
-    {
-        var lowering = new JsxLowering(source, "X");
+    [InlineData("return <p>Hej</p>;", "return Create(X.View0());")]
+    [InlineData("x = <a href=\"/\" title={t}>{n + 1}</a>;", "x = Create(X.View0(), () => Show(t), () => Show(n + 1));")]
+    [InlineData("x = <b onclick={Save}>{\"}\"}</b>;", "x = Create(X.View0(), () => On(Save), () => Show(\"}\"));")]
+    [InlineData("return <p>{/* later */}</p>;", "return Create(X.View0());")]
+    [InlineData("x = <p>{a ? 1 : 2}</p>;", "x = Create(X.View0(), () => Show(a ? 1 : 2));")]
+    [InlineData("x = <p>{a ? <b/> : c}</p>;", "x = Create(X.View0(), () => When(() => a  , () => Show(Create(X.View1()) ) , () => Show(c)));")]
+    public void Turns_markup_into_a_call_with_a_lambda_for_each_hole(string source, string code) =>
+        Assert.Equal(code, Short(new JsxLowering(source, "X").Run()));
 
-        Assert.Equal(code, Short(lowering.Run()));
-        Assert.Contains($"Emit({Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(tsx, true)})", lowering.MarkupClass());
+    [Theory]
+    [InlineData("<br/>", "{'b':[],'e':1}|<br>", "output.Html('<br>');")]
+    [InlineData("<><i>$1</i></>", "{'b':[]}|<i>$1</i>", "output.Html('<i>$1</i>');")]
+    [InlineData("<b title={a}>x{b}</b>", "{'b':[[[0],'attribute',0,'title'],[[0,1],'hole',1]],'e':1}|<b>x<!--$--><!--/--></b>",
+        "output.Html('<b'); output.Attribute('title', holes[0]()); output.Html('>x'); output.Hole(holes[1], true); output.Html('</b>');")]
+    [InlineData("<p>{a}</p>", "{'b':[[[0],'content',0]],'e':1}|<p></p>", "output.Html('<p>'); output.Hole(holes[0], false); output.Html('</p>');")]
+    [InlineData("<path d=\"M\"/>", "{'b':[],'e':1,'s':1}|<path d=\"M\"></path>", "output.Html('<path d=\\\"M\\\"></path>');")]
+    public void Writes_a_template_for_the_browser_and_the_server(string markup, string browser, string server)
+    {
+        var lowering = new JsxLowering($"return {markup};", "X");
+        lowering.Run();
+
+        var code = lowering.MarkupClass();
+
+        Assert.Contains(server.Replace('\'', '"'), code);
+        var template = Literal(browser.Replace('\'', '"').Replace('|', '\n')).Replace("$", "\\u0024");
+        Assert.Contains($"Emit({Literal(template)})", code);
+
+        static string Literal(string text) => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(text, true);
     }
 
     [Fact]
     public void A_component_tag_becomes_a_call_with_named_arguments() =>
         Assert.Equal(
-            "return Component(() => Row(id: 1, text: \"a\", big: true, children: X.View0(Key())));",
+            "return Component(() => Row(id: 1, text: \"a\", big: true, children: Create(X.View0())));",
             Short(new JsxLowering("return <Row id={1} text=\"a\" big><i>b</i></Row>;", "X").Run()));
 
     [Theory]
@@ -50,6 +66,8 @@ public class JsxLoweringTests
     [InlineData("<p classList={x}/>", "Use class or class:name={condition} instead of classList.")]
     [InlineData("<p textContent={x}/>", "Write the content between the tags instead of in textContent.")]
     [InlineData("<p class:big/>", "Expected a condition, as in class:big={true}.")]
+    [InlineData("<table><tr/></table>", "Put <tr> in <tbody>.")]
+    [InlineData("<textarea>a{x}</textarea>", "<textarea> can only have a text or a single value in it. Use {$\"...\"} to put them together.")]
     [InlineData("<p innerHTML={x}>y</p>", "<p> can't have both innerHTML and content.")]
     public void Says_what_to_write_instead(string markup, string message)
     {

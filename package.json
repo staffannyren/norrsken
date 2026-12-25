@@ -4,9 +4,8 @@
     "src/core",
     "src/react",
     "src/solid",
-    "src/glimt",
-    "samples/*",
-    "tests/Glimt.App"
+    "samples/Orders",
+    "samples/Orders.Solid"
   ],
   "engines": {
     "node": ">=22.18"

@@ -1,0 +1,36 @@
+namespace GlimtApp.Pages;
+
+public static class Changes
+{
+    public static View Page(ChangesModel model)
+    {
+        var items = Signal(model.Items);
+        var count = Signal(0);
+        var doubled = Memo(() => count.Value * 2);
+        var removed = Signal(0);
+        var effects = Signal("");
+        Effect(() => effects.Value = $"{count.Value}+{count.Value}={doubled.Value}");
+        return <main>
+            <Title>{$"Count {count.Value}"}</Title>
+            <input id="items" value={items} oninput={e => items.Value = e.Value} />
+            <ul>{For(() => items.Value.Split(',').Where(i => i != "").ToList(), item => <Row item={item} removed={removed} />)}</ul>
+            <div id="mixed">{For(() => items.Value.Split(',').Where(i => i != "").ToList(), item => <>{item};</>)}</div>
+            <p id="removed">{removed}</p>
+            <button onclick={() => count.Value++}>Count</button>
+            <p id="effects">{effects}</p>
+            {count.Value < 2 ? <p id="few">Few: {count} <input id="kept" /></p>
+                : count.Value < 4 ? <p id="some">Some: {count}</p>
+                : <p id="many">Many</p>}
+            <p id="text">{count.Value % 2 == 0 ? "even" : <b>odd</b>}</p>
+            <button onclick={() => Batch(() => { count.Value = 0; items.Value = "x"; })}>Reset</button>
+            <textarea id="area">{items}</textarea>
+            <select id="choice" value={items.Value == "x" ? "x" : "other"}><option>other</option><option>x</option></select>
+        </main>;
+    }
+
+    static View Row(string item, Signal<int> removed)
+    {
+        OnCleanup(() => removed.Value++);
+        return <li><input aria-label={item} />{item}</li>;
+    }
+}

@@ -7,35 +7,26 @@ using Metano.Annotations;
 namespace Norrsken.Glimt;
 
 /// <summary>
-/// Renders views to HTML in .NET. What it does is what SolidJS's own server rendering does, since SolidJS takes over the
-/// HTML in the browser: solid-js/web/dist/server.js and @solidjs/meta. The generated code calls it.
+/// Renders views to HTML. client/view.ts takes over the HTML in the browser, and describes how it is marked. The two must
+/// go through a page in the same order and agree on every node.
 /// </summary>
 [Ignore]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class Server
 {
-    // From generateHydrationScript() in SolidJS 1.9. It keeps clicks and input until the page is taken over.
-    private const string HydrationScript =
-        """<script>window._$HY||(e=>{let t=e=>e&&e.hasAttribute&&(e.hasAttribute("data-hk")?e:t(e.host&&e.host.nodeType?e.host:e.parentNode));["click", "input"].forEach((o=>document.addEventListener(o,(o=>{if(!e.events)return;let s=t(o.composedPath&&o.composedPath()[0]||o.target);s&&!e.completed.has(s)&&e.events.push([s,o])}))))})(_$HY={events:[],completed:new WeakSet,r:{},fe(){}});</script><!--xs-->""";
-
     // A page renders on one thread from start to end.
     [ThreadStatic]
-    private static Rendering? _current;
-
-    private static Rendering Current =>
-        _current ?? throw new InvalidOperationException("A view can only be made while a page is rendered.");
+    private static HtmlOutput? _current;
 
     /// <summary>Renders a page to a whole document.</summary>
     public static string Document(string language, Func<View> page)
     {
         var previous = _current;
-        // The page is in three components: MetaProvider, its context and the page itself.
-        var rendering = _current = new() { Scope = "000" };
+        var body = _current = new();
         try
         {
-            var body = Content(page());
-            var title = rendering.Title is var (id, text) ? $"<title data-sm=\"{id}\">{text}</title>" : "";
-            return $"<html lang=\"{Escape(language, '"')}\"><head>{HydrationScript}{title}</head><body><div id=\"root\">{body}</div></body></html>";
+            body.Hole(page, marks: false);
+            return $"<html lang=\"{HtmlOutput.Escape(language)}\"><head>{body.Title}</head><body><div id=\"root\">{body}</div></body></html>";
         }
         finally
         {
@@ -43,101 +34,166 @@ public static class Server
         }
     }
 
-    /// <summary>The next number in the current component. The browser counts in the same way.</summary>
-    internal static string NextId()
+    internal static string NextId() =>
+        _current is { } output
+            ? string.Create(CultureInfo.InvariantCulture, $"g{output.Ids++}")
+            : throw new InvalidOperationException("UniqueId can only be used while a page is rendered.");
+
+    internal sealed class Markup(Template template, Func<object?>[] holes) : View
     {
-        var count = Current.Count++.ToString(CultureInfo.InvariantCulture);
-        // A letter tells how many digits follow, so that 1 and 10 can't be mixed up.
-        return Current.Scope + (count.Length > 1 ? (char)('`' + count.Length - 1) : null) + count;
+        public bool IsElement => template.IsElement;
+        public void Write(HtmlOutput output) => template.Write(output, holes);
     }
 
-    internal static View Component(Func<View> component)
+    internal sealed class Component(Func<View> render) : View
     {
-        var (scope, count) = (NextId(), Current.Count);
-        var outer = Current.Scope;
-        (Current.Scope, Current.Count) = (scope, 0);
-        var view = component();
-        (Current.Scope, Current.Count) = (outer, count);
-        return view;
+        public View? Render() => render();
     }
 
-    internal static View For<T>(Func<IEnumerable<T>> items, Func<T, View> render) =>
-        Component(() => items().Select(render).ToArray() is { Length: > 0 } views ? List(views) : View.Nothing);
-
-    internal static View Title(View children) => Component(() =>
+    internal sealed class Title(View? children) : View
     {
-        // The last title on the page is the one that counts.
-        Current.Title = (NextId(), Escape(Flatten(children), '<'));
-        return null!;
-    });
+        public View? Children => children;
+    }
 
-    /// <summary>A view that is ready-made HTML.</summary>
-    public static View Html(string html) => new(new View.Html(html));
-
-    /// <summary>A view of a value, or the view itself if it is one.</summary>
-    public static View Text(object? value) => value as View ?? (value is null ? null! : new(value));
-
-    /// <summary>Several views after each other.</summary>
-    public static View List(params View?[] views) => new(views);
-
-    /// <summary>What is in an element.</summary>
-    public static string Content(object? value) => value switch
+    internal abstract class List : View
     {
-        null or bool => "",
-        View.Html html => html.Text,
-        View view => Content(view.Content),
-        View?[] views => Join(views),
-        _ => Escape(ToText(value), '<'),
-    };
+        public abstract IEnumerable<View?> Rows();
+    }
 
-    /// <summary>What is in a script or style element.</summary>
-    public static string Raw(object? value) => value is null or bool ? "" : ToText(value is View view ? view.Content! : value);
+    internal sealed class List<T>(Func<IEnumerable<T>> items, Func<T, View> render) : List
+    {
+        public override IEnumerable<View?> Rows() => items().Select(render);
+    }
+}
 
-    /// <summary>An attribute, or nothing when the value is null.</summary>
-    public static string Attribute(string name, object? value) =>
-        value is null ? "" : $" {name}=\"{AttributeText(value)}\"";
+/// <summary>A piece of markup, without what is in its holes.</summary>
+/// <param name="isElement">Whether it is one element, and not several nodes.</param>
+/// <param name="write">Writes it as HTML.</param>
+[Ignore]
+[EditorBrowsable(EditorBrowsableState.Never)]
+public sealed class Template(bool isElement, Action<HtmlOutput, Func<object?>[]> write)
+{
+    internal bool IsElement => isElement;
+    internal void Write(HtmlOutput output, Func<object?>[] holes) => write(output, holes);
+}
 
-    /// <summary>An attribute that is either there or not.</summary>
-    public static string Flag(string name, object? value) =>
-        value is null or false or "" or 0 ? "" : $" {name}";
+/// <summary>Writes the HTML of a page. The generated code calls it.</summary>
+[Ignore]
+[EditorBrowsable(EditorBrowsableState.Never)]
+public sealed class HtmlOutput
+{
+    private readonly StringBuilder _html = new();
+    private bool _inTitle;
 
-    /// <summary>A class attribute with the names that apply.</summary>
-    public static string Classes(params object?[] names) =>
+    internal HtmlOutput()
+    {
+    }
+
+    internal int Ids { get; set; }
+
+    /// <summary>The title element. The last title on the page is the one that counts.</summary>
+    internal string? Title { get; private set; }
+
+    /// <inheritdoc />
+    public override string ToString() => _html.ToString();
+
+    /// <summary>Writes HTML as it is.</summary>
+    public void Html(string html) => _html.Append(html);
+
+    /// <summary>Writes what is in an element.</summary>
+    /// <param name="hole">Gives the content.</param>
+    /// <param name="marks">Whether the browser needs to see where the content starts and ends.</param>
+    public void Hole(Func<object?> hole, bool marks)
+    {
+        Start(marks);
+        Content(Resolve(hole()));
+        End(marks);
+    }
+
+    /// <summary>Writes an attribute, or nothing when the value is null.</summary>
+    public void Attribute(string name, object? value)
+    {
+        if (value is not null)
+        {
+            Html($" {name}=\"{Escape(value is bool flag ? flag ? "true" : "false" : ToText(value))}\"");
+        }
+    }
+
+    /// <summary>Writes an attribute that is either there or not.</summary>
+    public void Flag(string name, object? value)
+    {
+        if (value is not (null or false or "" or 0))
+        {
+            Html($" {name}");
+        }
+    }
+
+    /// <summary>Writes a class attribute with the names that apply.</summary>
+    public void Classes(params object?[] names) =>
         Attribute("class", string.Join(' ', names.Where(n => n is not (null or "")).Select(n => ToText(n!))));
 
-    /// <summary>The value of a style attribute.</summary>
-    public static string Style(object? value) => value is null ? "" : AttributeText(value);
+    /// <summary>Writes a value as HTML, or as the content of a script or style element.</summary>
+    public void Raw(object? value) => Html(value is null or bool ? "" : ToText(value));
 
-    private static string AttributeText(object value) =>
-        Escape(value is bool flag ? flag ? "true" : "false" : ToText(value), '"');
+    internal static string Escape(string text) =>
+        text.AsSpan().IndexOfAny("&<\"") < 0 ? text : text.Replace("&", "&amp;").Replace("<", "&lt;").Replace("\"", "&quot;");
 
-    private static string Join(View?[] views)
+    private void Content(object? value)
     {
-        var html = new StringBuilder();
-        for (var i = 0; i < views.Length; i++)
+        switch (value)
         {
-            // The browser would otherwise see two texts as one.
-            if (i > 0 && IsText(views[i - 1]) && IsText(views[i]))
-            {
-                html.Append("<!--!$-->");
-            }
+            case null or bool:
+                break;
+            case Server.Markup markup:
+                markup.Write(this);
+                break;
+            case Server.List list:
+                foreach (var row in list.Rows())
+                {
+                    Row(Resolve(row));
+                }
 
-            html.Append(Content(views[i]));
+                break;
+            case Server.Title title:
+                WriteTitle(title);
+                break;
+            default:
+                Html(Escape(ToText(value)));
+                break;
         }
-
-        return html.ToString();
     }
 
-    private static bool IsText(View? view) => view is not (null or { Content: View.Html or View?[] });
-
-    private static string Flatten(View? view) => view?.Content switch
+    private void Row(object? row)
     {
-        null => "",
-        View?[] views => string.Concat(views.Select(Flatten)),
-        View.Html => throw new NotSupportedException("A title can only have text in it."),
-        bool flag => flag ? "true" : "false",
-        var value => ToText(value),
-    };
+        var marks = row is not Server.Markup { IsElement: true };
+        Start(marks);
+        Content(row);
+        End(marks);
+    }
+
+    private void WriteTitle(Server.Title title)
+    {
+        var start = _html.Length;
+        _inTitle = true;
+        Content(Resolve(title.Children));
+        _inTitle = false;
+        Title = $"<title>{_html.ToString(start, _html.Length - start)}</title>";
+        _html.Length = start;
+    }
+
+    private void Start(bool marks) => Html(marks && !_inTitle ? "<!--$-->" : "");
+
+    private void End(bool marks) => Html(marks && !_inTitle ? "<!--/-->" : "");
+
+    private static object? Resolve(object? value)
+    {
+        while (value is Server.Component component)
+        {
+            value = component.Render();
+        }
+
+        return value;
+    }
 
     /// <summary>The text that JavaScript makes of the same value.</summary>
     private static string ToText(object value) => value switch
@@ -152,14 +208,4 @@ public static class Server
             ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture),
         _ => throw new NotSupportedException($"A {value.GetType().Name} looks different in .NET and in JavaScript. Make it a string first."),
     };
-
-    private static string Escape(string text, char delimiter) =>
-        text.Replace("&", "&amp;").Replace(delimiter == '<' ? "<" : "\"", delimiter == '<' ? "&lt;" : "&quot;");
-
-    private sealed class Rendering
-    {
-        public required string Scope { get; set; }
-        public int Count { get; set; }
-        public (string Id, string Text)? Title { get; set; }
-    }
 }

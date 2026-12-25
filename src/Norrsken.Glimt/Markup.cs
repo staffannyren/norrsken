@@ -9,30 +9,33 @@ public static class Markup
 {
     /// <summary>Shows a view for each item. An item that is still there keeps its view.</summary>
     [Import("list", "@norrsken/glimt")]
-    public static View For<T>(Func<IEnumerable<T>> items, Func<T, View> render) => Server.For(items, render);
+    public static View For<T>(Func<IEnumerable<T>> items, Func<T, View> render) => new Server.List<T>(items, render);
 
     /// <summary>Sets the title of the page.</summary>
     [Import("title", "@norrsken/glimt")]
-    public static View Title(View children) => Server.Title(children);
+    public static View Title(View children) => new Server.Title(children);
 
     /// <summary>An id that is the same on the server as in the browser, for example to connect a label to a field.</summary>
-    [Import("createUniqueId", "solid-js")]
+    [Import("uniqueId", "@norrsken/glimt")]
     public static string UniqueId() => Server.NextId();
+
+    // The rest is for the generated code.
 
     /// <summary>What a component tag is turned into.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [Import("component", "@norrsken/glimt")]
-    public static View Component(Func<View> component) => Server.Component(component);
+    public static View Component(Func<View> component) => new Server.Component(component);
 
-    /// <summary>What SolidJS finds an element from the server with. It has no part in the browser's code.</summary>
+    /// <summary>What markup is turned into.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    [Emit("''")]
-    public static string Key() => $" data-hk=\"{Server.NextId()}\"";
+    [Import("create", "@norrsken/glimt")]
+    public static View Create(Template template, params Func<object?>[] holes) => new Server.Markup(template, holes);
 
-    /// <summary>Hides from SolidJS's compiler that a value may be constant.</summary>
+    /// <summary>What a hole with a choice between views is turned into.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    [Import("value", "@norrsken/glimt")]
-    public static object? Value(object? value) => value;
+    [Import("when", "@norrsken/glimt")]
+    public static object? When(Func<bool> condition, Func<object?> then, Func<object?> otherwise) =>
+        condition() ? then() : otherwise();
 
     // The overloads let a signal stand in a hole without .Value, and give a lambda in a hole its type.
 
@@ -50,11 +53,6 @@ public static class Markup
     [EditorBrowsable(EditorBrowsableState.Never)]
     [Emit("$0")]
     public static object? Show(object? value) => value;
-
-    /// <summary>What the value of an attribute is turned into.</summary>
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    [Import("attribute", "@norrsken/glimt")]
-    public static object? Attribute(object? value) => value;
 
     /// <summary>What an event handler is turned into.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]

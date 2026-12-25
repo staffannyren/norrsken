@@ -40,10 +40,15 @@ public static class Index
 
 ## Kom igång
 
-Du behöver .NET 10 SDK och Node 22.18 eller senare. Node används bara för att bygga, inte i drift.
+För sidor i C# räcker .NET 10 SDK:
 
 ```sh
-dotnet tool restore
+dotnet run --project samples/Orders.Glimt
+```
+
+För React och SolidJS behöver du även Node 22.18 eller senare. Node används bara för att bygga, inte i drift.
+
+```sh
 npm install
 npm run build
 dotnet run --project samples/Orders
@@ -57,7 +62,7 @@ Samma app finns med tre sorters sidor. Byt projekt i det sista kommandot för at
 | `samples/Orders.Solid` | SolidJS | http://localhost:5081/orders |
 | `samples/Orders.Glimt` | C# med JSX | http://localhost:5082/orders |
 
-När du har ändrat i en sida kör du `npm run build` igen och startar om appen.
+När du har ändrat i en sida startar du om appen. Med React och SolidJS kör du `npm run build` först.
 
 ## Tester
 
@@ -74,17 +79,22 @@ gången. Sätt `CHROMIUM_PATH` om du vill använda en webbläsare som redan är 
 - `src/Norrsken.AspNetCore` innehåller `AddNorrsken`, `UseNorrsken`, `MapPage` och poolen av V8-instanser som renderar.
 - `src/react` och `src/solid` är npm-paketen `@norrsken/react` och `@norrsken/solid`. En app väljer ett av dem,
   eller Glimt.
-- `src/Norrsken.Glimt`, `src/Norrsken.Glimt.Generator` och `src/glimt` är tillsammans Glimt.
+- `src/Norrsken.Glimt` och `src/Norrsken.Glimt.Generator` är tillsammans Glimt. Koden för webbläsaren ligger i mappen `client`.
 - `src/core` är det som npm-paketen har gemensamt: Vite-bygget och det lilla som V8 saknar.
 
-Vite bygger sidorna två gånger: uppdelade i filer för webbläsaren (`dist/client`) och som en enda fil för servern
+För React och SolidJS bygger Vite sidorna två gånger: uppdelade i filer för webbläsaren (`dist/client`) och som en enda fil för servern
 (`dist/server.js`).
 
 ### Glimt
 
-1. Generatorn tar hand om JSX i `.csjsx`-filerna, så att resten är vanlig C#. Fel i C# visas på rätt rad i filen.
+Glimt behöver varken Node, npm eller SolidJS. Allt sker i `dotnet build`:
+
+1. Generatorn gör om JSX i `.csjsx`-filerna till vanlig C#. Fel i C# visas på rätt rad i filen.
 2. [Metano](https://github.com/danfma/metano) översätter C# till TypeScript i `obj/glimt`.
-3. Vite bygger resultatet som vanliga Solid-sidor för webbläsaren.
+3. [esbuild](https://esbuild.github.io) gör JavaScript av det i `dist/client`. Både Metano och esbuild hämtas från NuGet.
+
+I webbläsaren sköter ett litet eget bibliotek uppdateringarna: `client/reactive.ts` och `client/view.ts`. Det tar över den
+HTML som `Server.cs` skriver, så de två måste ändras tillsammans.
 
 En sida är en klass med samma namn som filen och en metod som heter `Page`. Typer som används på båda sidor märks med
 `[Transpile]`, och viewmodellen läggs till i en `JsonSerializerContext`. Då är den samma typ i webbläsaren som på servern,
@@ -94,11 +104,8 @@ Bara en del av .NET går att översätta. `ToString("N2")`, `Regex` och `DateTim
 igenom utan varning och fungerar inte. Det som saknas skriver du som JavaScript med `[Emit]`, se
 `samples/Orders.Glimt/Pages/Format.cs`. Editorer förstår ännu inte `.csjsx`.
 
-Servern kör sidorna som vanlig C# och skriver samma HTML som SolidJS skulle göra, så V8 behövs inte. Därför behöver en
-metod med `[Emit]` även C#-kod som ger exakt samma text.
-
-.NET kan inte köra npm-komponenter. En sida som använder dem renderas i V8 om du skriver `[Page("Orders/Map", UseV8 = true)]`.
-Exemplet i `tests/Glimt.App/Pages/Npm.csjsx` visar hur du når en npm-komponent från C#.
+Servern kör sidorna som vanlig C#, utan V8. Därför behöver en metod med `[Emit]` även C#-kod som ger exakt samma text.
+Komponenter från npm fungerar inte i Glimt. Använd React eller SolidJS för sidor som behöver dem.
 
 Klasser som bara gäller ibland skriver du som `class:active={villkor}`.
 
@@ -106,7 +113,7 @@ Klasser som bara gäller ibland skriver du som `class:active={villkor}`.
 
 - I SolidJS sätter du sidans titel med `<Title>` från `@solidjs/meta`, och i Glimt med `<Title>`. I React räcker `<title>`.
 - `@norrsken/solid` använder SolidJS 1.9. Vite-tillägget för SolidJS 2 är fortfarande en förhandsversion.
-- `RenderTimeout` stoppar en sida som fastnar i V8, men inte en Glimt-sida som .NET renderar.
+- `RenderTimeout` stoppar en sida som fastnar i V8, men inte en Glimt-sida.
 - V8 är inte Node. `fetch`, timers, `URL` och filsystem saknas när en sida renderas på servern. Hämta data i C#.
 - Variabler utanför komponenterna lever kvar mellan förfrågningar och delas av alla besökare. Lägg aldrig användardata där.
 - Viewmodeller skickas till webbläsaren i sin helhet, även fält som sidan inte visar.

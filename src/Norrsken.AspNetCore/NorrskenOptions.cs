@@ -17,9 +17,4 @@ public sealed class NorrskenOptions
 
     /// <summary>How long V8 may render one page before it is stopped. A page that .NET renders isn't stopped.</summary>
     public TimeSpan RenderTimeout { get; set; } = TimeSpan.FromSeconds(5);
-
-    /// <summary>
-    /// Renders every page in V8, also those that .NET can render. It is the way out if the two should ever differ.
-    /// </summary>
-    public bool UseV8 { get; set; }
 }

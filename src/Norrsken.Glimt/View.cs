@@ -4,17 +4,11 @@ namespace Norrsken.Glimt;
 
 /// <summary>What a component returns.</summary>
 [Import("View", "@norrsken/glimt")]
-public sealed class View
+public abstract class View
 {
-    /// <summary>What SolidJS calls undefined.</summary>
-    internal static readonly View Nothing = new(null);
-
-    internal View(object? content) => Content = content;
-
-    /// <summary>A <see cref="Html"/>, a list of views, or a value to show as text.</summary>
-    internal object? Content { get; }
-
-    internal sealed record Html(string Text);
+    internal View()
+    {
+    }
 }
 
 /// <summary>Something that happened in the browser.</summary>
