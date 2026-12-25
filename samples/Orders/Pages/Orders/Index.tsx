@@ -1,18 +1,8 @@
 import { format, parseISO } from 'date-fns'
 import { sv } from 'date-fns/locale/sv'
 import { useId, useState } from 'react'
+import type { OrdersIndex } from '../models.ts'
 import './Index.css'
-
-// Written by hand for now. The next step is to generate these from OrdersIndex in Orders.cs.
-type OrderRow = {
-  id: number
-  customer: string
-  total: number
-  status: 'new' | 'shipped'
-  placed: string
-  note: string | null
-}
-type OrdersIndex = { orders: OrderRow[] }
 
 const statusText = { new: 'Ny', shipped: 'Skickad' }
 

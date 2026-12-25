@@ -1,5 +1,3 @@
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -89,19 +87,11 @@ public sealed class V8PageRendererTests : IDisposable
     {
         Directory.CreateDirectory(Path.Combine(_root, "dist"));
         File.WriteAllText(Path.Combine(_root, "dist", "server.js"), script);
-        return new(Options.Create(new NorrskenOptions()), Options.Create(options), new TestEnvironment(_root), NullLogger<V8PageRenderer>.Instance);
+        var settings = Options.Create(new NorrskenOptions());
+        var environment = new TestEnvironment(_root);
+        return new(settings, Options.Create(options), environment, NullLogger<V8PageRenderer>.Instance);
     }
 
     private static Task<string> Render(V8PageRenderer renderer, string page) =>
         renderer.RenderAsync(page, "{}", "en", TestContext.Current.CancellationToken);
-
-    private sealed class TestEnvironment(string root) : IWebHostEnvironment
-    {
-        public string ContentRootPath { get; set; } = root;
-        public string WebRootPath { get; set; } = root;
-        public string EnvironmentName { get; set; } = "Test";
-        public string ApplicationName { get; set; } = "Test";
-        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
-        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
-    }
 }

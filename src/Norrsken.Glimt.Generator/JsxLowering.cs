@@ -13,9 +13,8 @@ public sealed class JsxException(string message, int position) : Exception(messa
 }
 
 /// <summary>
-/// Prepares C# with markup for Metano, which translates C# to TypeScript. Each piece of markup becomes a call with a
-/// template and a lambda for each hole. The template is code that writes HTML on the server, and by its [Emit] attribute
-/// a string that the browser makes elements of. Lines stay the same, so that the C# compiler's errors point at the right line in the original file.
+/// Turns C# with markup into C#. Each piece of markup becomes a call with a template and a lambda for each hole. Lines stay
+/// the same, so that errors point at the right line in the original file.
 /// </summary>
 /// <param name="source">The contents of a .csjsx file.</param>
 /// <param name="className">A name for the class with the methods, unique in the project.</param>
@@ -34,16 +33,18 @@ public sealed class JsxLowering(string source, string className)
     public string MarkupClass()
     {
         var output = new StringBuilder();
-        output.Append($"[Metano.Annotations.Ignore]\ninternal static class {className}\n{{\n");
+        output.Append($"internal static class {className}\n{{\n");
         for (var i = 0; i < _pieces.Count; i++)
         {
-            output.Append($"    private static readonly global::Norrsken.Glimt.Template s_view{i} = {_pieces[i].Server()};\n")
-                .Append($"    [Metano.Annotations.Emit({SymbolDisplay.FormatLiteral(_pieces[i].Browser(), true)})]\n")
-                .Append($"    public static global::Norrsken.Glimt.Template View{i}() => s_view{i};\n");
+            output.Append($"    public static global::Norrsken.Glimt.Template View{i}() => {_pieces[i].Server()};\n");
         }
 
         return output.Append("}\n").ToString();
     }
+
+    /// <summary>The pieces of markup, by the method that stands for each.</summary>
+    internal IEnumerable<KeyValuePair<string, Piece>> Pieces() =>
+        _pieces.Select((piece, i) => new KeyValuePair<string, Piece>($"{className}.View{i}", piece));
 
     private MarkupWriter CreateWriter()
     {

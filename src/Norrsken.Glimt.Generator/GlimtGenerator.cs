@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -12,19 +14,15 @@ using Microsoft.CodeAnalysis.Text;
 namespace Norrsken.Glimt.Generator;
 
 /// <summary>
-/// Turns each .csjsx file into C#, and gives each page an entry that the browser and the server start it with.
+/// Turns each .csjsx file into C#, and each page into JavaScript for the browser as well. The JavaScript becomes a string
+/// in the app, so there is nothing else to build or publish.
 /// </summary>
 [Generator]
 public sealed class GlimtGenerator : IIncrementalGenerator
 {
-    private static readonly DiagnosticDescriptor InvalidMarkup = Error("GLIMT001", "Invalid markup", "{0}");
-
-    private static readonly DiagnosticDescriptor MissingPage = Error(
-        "GLIMT002", "Missing page method", "The page needs a static class '{0}' with the method 'public static View Page({1} model)'");
-
-    private static readonly DiagnosticDescriptor MissingJson = Error(
-        "GLIMT003", "Missing JSON context",
-        "The browser can't read '{0}'. Add [JsonSerializable(typeof({0}))] to a public JsonSerializerContext with [Transpile].");
+    private static readonly DiagnosticDescriptor InvalidMarkup = Error("GLIMT001", "Invalid markup");
+    private static readonly DiagnosticDescriptor MissingPage = Error("GLIMT002", "Missing page method");
+    private static readonly DiagnosticDescriptor NotInBrowser = Error("GLIMT003", "Not available in a page");
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -36,89 +34,104 @@ public sealed class GlimtGenerator : IIncrementalGenerator
             .Select(static (input, cancellation) => SourceFile.Read(input.Left, input.Right, cancellation));
         context.RegisterSourceOutput(files, static (output, file) => file.AddTo(output));
 
+        var styles = context.AdditionalTextsProvider
+            .Where(static file => file.Path.EndsWith(".css"))
+            .Select(static (file, cancellation) => (file.Path, Text: file.GetText(cancellation)?.ToString() ?? ""));
         var models = context.SyntaxProvider.ForAttributeWithMetadataName(
             "Norrsken.PageAttribute",
             static (_, _) => true,
             static (syntax, _) => (
                 Page: syntax.Attributes[0].ConstructorArguments[0].Value as string,
                 Type: syntax.TargetSymbol.ToDisplayString()));
-        var contexts = context.SyntaxProvider.ForAttributeWithMetadataName(
-            "System.Text.Json.Serialization.JsonSerializableAttribute",
-            static (_, _) => true,
-            static (syntax, _) => syntax.Attributes
-                .Select(a => a.ConstructorArguments[0].Value)
-                .OfType<INamedTypeSymbol>()
-                .Select(type => (
-                    Type: type.ToDisplayString(),
-                    TypeInfo: $"global::{syntax.TargetSymbol.ToDisplayString()}.Default.{type.Name}"))
-                .ToImmutableArray());
-        context.RegisterSourceOutput(
-            files.Combine(models.Collect()).Combine(contexts.Collect()),
+        context.RegisterImplementationSourceOutput(
+            files.Collect().Combine(styles.Collect()).Combine(models.Collect()).Combine(context.CompilationProvider),
             static (output, input) =>
             {
-                var ((file, models), contexts) = input;
-                if (models.FirstOrDefault(m => $"Pages/{m.Page}" == file.Name) is { Page: not null } model)
+                var (((files, styles), models), compilation) = input;
+                if (files.IsEmpty)
                 {
-                    AddEntry(output, file, model.Type, contexts.SelectMany(c => c).FirstOrDefault(c => c.Type == model.Type).TypeInfo);
+                    return;
+                }
+
+                // The other files can use each other, and what they are turned into isn't in the compilation yet.
+                var options = (CSharpParseOptions)compilation.SyntaxTrees.First().Options;
+                var trees = files.Where(f => f.Code is not null)
+                    .SelectMany(f => new[] { f.Code!, f.Markup! })
+                    .Select(code => CSharpSyntaxTree.ParseText(code, options, cancellationToken: output.CancellationToken));
+                compilation = compilation.AddSyntaxTrees(trees);
+                var pieces = files.SelectMany(f => f.Pieces).ToDictionary(p => p.Key, p => p.Value);
+                var reported = new HashSet<string>();
+                foreach (var file in files)
+                {
+                    if (file.Code is not null && models.FirstOrDefault(m => $"Pages/{m.Page}" == file.Name) is { Page: { } name } model)
+                    {
+                        AddPage(output, compilation, file, name, model.Type, pieces, styles, reported);
+                    }
                 }
             });
     }
 
-    private static void AddEntry(SourceProductionContext output, SourceFile file, string model, string? typeInfo)
+    private static void AddPage(
+        SourceProductionContext output, Compilation compilation, SourceFile file, string name, string modelName,
+        IReadOnlyDictionary<string, Piece> pieces, ImmutableArray<(string Path, string Text)> styles, HashSet<string> reported)
     {
-        if (file.Code is null)
+        var model = compilation.GetTypeByMetadataName(modelName);
+        var method = file.PageClass is null ? null : compilation.GetTypeByMetadataName(file.PageClass)?.GetMembers("Page").OfType<IMethodSymbol>()
+            .FirstOrDefault(m => m is { IsStatic: true, Parameters.Length: 1 } && SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, model));
+        if (method is null || model is null)
         {
+            output.ReportDiagnostic(Diagnostic.Create(MissingPage, file.Start,
+                $"The page needs a static class '{Path.GetFileName(file.Name)}' with the method 'public static View Page({modelName} model)'."));
             return;
         }
 
-        var name = Path.GetFileName(file.Name);
-        if (file.PageClass is null)
+        var hasErrors = false;
+        var translator = new Translator(compilation, pieces, (location, message) =>
         {
-            output.ReportDiagnostic(Diagnostic.Create(MissingPage, file.At(0), name, model));
-            return;
-        }
-
-        if (typeInfo is null)
-        {
-            output.ReportDiagnostic(Diagnostic.Create(MissingJson, file.At(0), model));
-            return;
-        }
-
-        // @norrsken/glimt finds the entry by its file name.
-        output.AddSource($"{file.Id}.Entry.g.cs", $$"""
-            #nullable enable
-            namespace Norrsken.Glimt.Pages;
-
-            [Metano.Annotations.Transpile, Metano.Annotations.EmitInFile("{{file.Id.ToLowerInvariant()}}")]
-            public static class {{file.Id}}
+            hasErrors = true;
+            // Locations in a file with markup are about what it was turned into, which has the same lines.
+            var span = location.GetMappedLineSpan();
+            location = span.HasMappedPath ? Location.Create(span.Path, default, span.Span) : location;
+            if (reported.Add($"{location.GetLineSpan()} {message}"))
             {
-                [Metano.Annotations.Name("render")]
-                public static global::Norrsken.Glimt.View Render(string json) =>
-                    global::{{file.PageClass}}.Page(System.Text.Json.JsonSerializer.Deserialize(json, {{typeInfo}})!);
+                output.ReportDiagnostic(Diagnostic.Create(NotInBrowser, location, message));
             }
+        });
+        var (script, writer) = translator.Page(method, model);
+        if (hasErrors || translator.HasInvalidCode)
+        {
+            // The page isn't there without its JavaScript. The C# compiler tells what is wrong, if it isn't told already.
+            return;
+        }
 
-            """);
-
-        // Norrsken finds the page by the attribute, and renders it in .NET.
-        output.AddSource($"{file.Id}.Server.g.cs", $$"""
+        // A component's CSS comes along with the component.
+        var style = string.Concat(translator.Files.Where(f => f.EndsWith(".csjsx")).Reverse()
+            .SelectMany(f => styles.Where(s => s.Path == Path.ChangeExtension(f, ".css"))).Select(s => s.Text.TrimEnd() + "\n"));
+        output.AddSource($"{file.Id}.Page.g.cs", $$"""
             #nullable enable
-            [assembly: global::Norrsken.DotNetPage(typeof(global::{{model}}), typeof(global::Norrsken.Glimt.Pages.{{file.Id}}_Server))]
+            [assembly: global::Norrsken.DotNetPage(typeof(global::{{modelName}}), typeof(global::Norrsken.Glimt.Pages.{{file.Id}}))]
 
             namespace Norrsken.Glimt.Pages;
 
-            internal sealed class {{file.Id}}_Server : global::Norrsken.IDotNetPage
+            internal sealed class {{file.Id}}() : global::Norrsken.Glimt.GlimtPage<global::{{modelName}}>(
+                {{Literal(name)}}, usesDotNet: {{(Regex.IsMatch(script, @"\bnet\.") ? "true" : "false")}}, usesCulture: {{(script.Contains("net.setCulture(") ? "true" : "false")}})
             {
-                public string Render(object model, string language) =>
-                    global::Norrsken.Glimt.Server.Document(language, () => global::{{file.PageClass}}.Page((global::{{model}})model));
+                protected override string Script => {{Literal(script)}};
 
-                public System.Text.Json.Serialization.Metadata.JsonTypeInfo Json => {{typeInfo}};
+                protected override string Style => {{Literal(style)}};
+
+                protected override global::Norrsken.Glimt.View Page(global::{{modelName}} model) => global::{{file.PageClass}}.Page(model);
+
+                {{Regex.Replace(writer.TrimEnd(), "\n(?!\r?\n)", "\n    ")}}
             }
 
             """);
     }
 
-    private static DiagnosticDescriptor Error(string id, string title, string message) =>
-        new(id, title, message, "Glimt", DiagnosticSeverity.Error, isEnabledByDefault: true);
+    private static string Literal(string text) => SymbolDisplay.FormatLiteral(text, true);
+
+    private static DiagnosticDescriptor Error(string id, string title) =>
+        new(id, title, "{0}", "Glimt", DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     /// <summary>A .csjsx file, turned into C#.</summary>
     /// <param name="Path">Where the file is.</param>
@@ -126,11 +139,13 @@ public sealed class GlimtGenerator : IIncrementalGenerator
     /// <param name="Id">The name as an identifier.</param>
     /// <param name="Code">The C#, or null when the markup is invalid.</param>
     /// <param name="Markup">The class that the C# calls in place of markup.</param>
+    /// <param name="Pieces">The pieces of markup, by the methods in that class.</param>
     /// <param name="PageClass">The class with the same name as the file, if it has a Page method.</param>
     /// <param name="Error">What is wrong with the markup.</param>
     /// <param name="ErrorSpan">Where it is wrong.</param>
     private sealed record SourceFile(
-        string Path, string Name, string Id, string? Code, string? Markup, string? PageClass, string? Error, LinePositionSpan ErrorSpan)
+        string Path, string Name, string Id, string? Code, string? Markup, ImmutableArray<KeyValuePair<string, Piece>> Pieces,
+        string? PageClass, string? Error, LinePositionSpan ErrorSpan)
     {
         public static SourceFile Read(AdditionalText file, string projectDirectory, CancellationToken cancellation)
         {
@@ -141,30 +156,25 @@ public sealed class GlimtGenerator : IIncrementalGenerator
             try
             {
                 var lowering = new JsxLowering(source.ToString(), $"{id}_Markup");
-                var root = CSharpSyntaxTree.ParseText(lowering.Run(), cancellationToken: cancellation).GetCompilationUnitRoot(cancellation);
-                var types = root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
-                    .OfType<MemberDeclarationSyntax>()
-                    .Where(m => m is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax)
-                    .ToList();
-                var code = new StringBuilder(root.ToFullString());
-                foreach (var type in Enumerable.Reverse(types))
-                {
-                    code.Insert(type.SpanStart, "[Metano.Annotations.Transpile] ");
-                }
-
+                var code = lowering.Run();
+                var root = CSharpSyntaxTree.ParseText(code, cancellationToken: cancellation).GetCompilationUnitRoot(cancellation);
                 return new(
                     file.Path, name, id,
                     $"#nullable enable\n#line 1 \"{file.Path}\"\n{code}",
                     $"#nullable enable\n{lowering.MarkupClass()}",
-                    types.OfType<ClassDeclarationSyntax>().Where(c => IsPage(c, name)).Select(FullName).FirstOrDefault(),
+                    [.. lowering.Pieces()],
+                    root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+                        .OfType<ClassDeclarationSyntax>().Where(c => IsPage(c, name)).Select(FullName).FirstOrDefault(),
                     null, default);
             }
             catch (JsxException e)
             {
                 var span = source.Lines.GetLinePositionSpan(new TextSpan(e.Position, 0));
-                return new(file.Path, name, id, null, null, null, e.Message, span);
+                return new(file.Path, name, id, null, null, [], null, e.Message, span);
             }
         }
+
+        public Location Start => Location.Create(Path, default, default);
 
         public void AddTo(SourceProductionContext output)
         {
@@ -178,9 +188,6 @@ public sealed class GlimtGenerator : IIncrementalGenerator
                 output.ReportDiagnostic(Diagnostic.Create(InvalidMarkup, Location.Create(Path, default, ErrorSpan), Error));
             }
         }
-
-        public Location At(int line) =>
-            Location.Create(Path, default, new(new(line, 0), new(line, 0)));
 
         private static bool IsPage(ClassDeclarationSyntax type, string name) =>
             type.Identifier.Text == name.Substring(name.LastIndexOf('/') + 1)

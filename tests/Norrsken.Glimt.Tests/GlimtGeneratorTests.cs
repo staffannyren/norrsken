@@ -19,37 +19,46 @@ public class GlimtGeneratorTests
         [Norrsken.Page("Index")] public record Model(string Name);
         """;
 
-    private const string Json = """
-        [System.Text.Json.Serialization.JsonSerializable(typeof(App.Model))]
-        public partial class PageJson : System.Text.Json.Serialization.JsonSerializerContext;
-        """;
-
     [Fact]
-    public void A_page_gets_an_entry_that_reads_its_view_model()
+    public void A_page_becomes_JavaScript_in_the_app()
     {
-        var result = Run(Page, Model + Json.Insert(0, "\n"));
+        var result = Run(Page, Model);
 
         Assert.Empty(result.Diagnostics);
-        var entry = Assert.Single(result.GeneratedTrees, t => t.FilePath.EndsWith("Pages_Index.Entry.g.cs")).ToString();
-        Assert.Contains("App.Index.Page(", entry);
-        Assert.Contains("PageJson.Default.Model", entry);
-        var server = Assert.Single(result.GeneratedTrees, t => t.FilePath.EndsWith("Pages_Index.Server.g.cs")).ToString();
-        Assert.Contains("DotNetPage(typeof(global::App.Model)", server);
+        var page = Assert.Single(result.GeneratedTrees, t => t.FilePath.EndsWith("Pages_Index.Page.g.cs")).ToString();
+        Assert.Contains("DotNetPage(typeof(global::App.Model), typeof(global::Norrsken.Glimt.Pages.Pages_Index))", page);
+        Assert.Contains("$.start(data => Index$Page(data.model));", page);
     }
 
     [Fact]
-    public void A_view_model_that_the_browser_can_not_read_is_an_error()
+    public void Only_what_the_page_reads_is_sent_to_the_browser()
     {
-        var error = Assert.Single(Run(Page, Model).Diagnostics);
+        var result = Run(Page, Model.Replace("string Name", "string Name, string Secret"));
+
+        var page = Assert.Single(result.GeneratedTrees, t => t.FilePath.EndsWith("Pages_Index.Page.g.cs")).ToString();
+        Assert.Contains("json.WritePropertyName(\"Name\")", page);
+        Assert.DoesNotContain("Secret", page);
+    }
+
+    [Fact]
+    public void What_the_browser_can_not_do_is_an_error_at_its_place()
+    {
+        var error = Assert.Single(Run(Page.Replace("{model.Name}", "{System.IO.File.ReadAllText(model.Name)}"), Model).Diagnostics);
 
         Assert.Equal("GLIMT003", error.Id);
-        Assert.Contains("[JsonSerializable(typeof(App.Model))]", error.GetMessage());
+        Assert.Contains("File.ReadAllText", error.GetMessage());
+        Assert.Equal("/app/Pages/Index.csjsx", error.Location.GetLineSpan().Path);
+        Assert.Equal(1, error.Location.GetLineSpan().StartLinePosition.Line);
     }
+
+    [Fact]
+    public void Code_that_does_not_compile_is_left_to_the_compiler() =>
+        Assert.Empty(Run(Page.Replace("model.Name", "model.Nmae"), Model).Diagnostics);
 
     [Fact]
     public void A_page_without_a_page_method_is_an_error()
     {
-        var error = Assert.Single(Run(Page.Replace("Page(", "Show("), Model + "\n" + Json).Diagnostics);
+        var error = Assert.Single(Run(Page.Replace("Page(", "Show("), Model).Diagnostics);
 
         Assert.Equal("GLIMT002", error.Id);
         Assert.Contains("'public static View Page(App.Model model)'", error.GetMessage());

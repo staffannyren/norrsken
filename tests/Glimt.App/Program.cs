@@ -1,7 +1,4 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using GlimtApp;
-using Metano.Annotations;
 using Norrsken;
 
 // Pages with all kinds of markup, to see that the browser and the server agree on them.
@@ -18,20 +15,14 @@ app.Run();
 
 namespace GlimtApp
 {
-    [Transpile, Page("Cases")]
+    [Page("Cases")]
     public record CasesModel(string Name, string? Missing, int Count, bool Yes, IReadOnlyList<string> Words);
 
-    [Transpile]
     public record Item(int Id, string Name);
 
-    [Transpile, Page("Table")]
+    [Page("Table")]
     public record TableModel(IReadOnlyList<Item> Items);
 
-    [Transpile, Page("Changes")]
+    [Page("Changes")]
     public record ChangesModel(string Items);
-
-    [Transpile]
-    [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
-    [JsonSerializable(typeof(CasesModel)), JsonSerializable(typeof(TableModel)), JsonSerializable(typeof(ChangesModel))]
-    public partial class PageJson : JsonSerializerContext;
 }

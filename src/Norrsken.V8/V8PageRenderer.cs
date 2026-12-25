@@ -10,7 +10,7 @@ namespace Norrsken;
 /// <summary>
 /// Renders pages in a pool of V8 instances. An instance renders one page at a time.
 /// </summary>
-internal sealed class V8PageRenderer : IJavaScriptRenderer, IDisposable
+internal sealed class V8PageRenderer : IDisposable
 {
     private readonly ConcurrentBag<V8ScriptEngine> _idle = [];
     private readonly SemaphoreSlim _slots;
@@ -28,7 +28,7 @@ internal sealed class V8PageRenderer : IJavaScriptRenderer, IDisposable
         _logger = logger;
     }
 
-    /// <inheritdoc />
+    /// <summary>Returns the whole document as HTML.</summary>
     public async Task<string> RenderAsync(string page, string propsJson, string language, CancellationToken cancellationToken)
     {
         await _slots.WaitAsync(cancellationToken);
@@ -42,8 +42,7 @@ internal sealed class V8PageRenderer : IJavaScriptRenderer, IDisposable
             var reusable = false;
             try
             {
-                var html = Render(engine, page, propsJson, language, out reusable);
-                return html;
+                return Render(engine, page, propsJson, language, out reusable);
             }
             finally
             {

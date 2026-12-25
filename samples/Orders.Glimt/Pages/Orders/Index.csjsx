@@ -30,9 +30,9 @@ public static class Index
     static View Row(OrderRow order) =>
         <tr>
             <td>{order.Customer}</td>
-            <td>{order.Placed.InWords()}</td>
+            <td>{order.Placed.ToString("d MMMM yyyy")}</td>
             <td>{order.Status == OrderStatus.New ? "Ny" : "Skickad"}</td>
-            <td>{order.Total.AsAmount()} kr</td>
+            <td>{order.Total.ToString("F2")} kr</td>
             <td>{order.Note}</td>
         </tr>;
 }

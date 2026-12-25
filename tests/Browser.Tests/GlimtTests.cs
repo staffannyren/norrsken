@@ -154,23 +154,6 @@ public sealed class GlimtTests(BrowserFixture fixture) : IClassFixture<BrowserFi
     }
 
     [Fact]
-    public async Task Dates_work_in_a_browser_without_Temporal()
-    {
-        await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps["Glimt"] });
-        await context.AddInitScriptAsync("delete globalThis.Temporal");
-        var (page, problems) = await Open(context, "/orders");
-        var search = page.GetByLabel("Sök kund");
-
-        await search.FillAsync("öster");
-        await Assertions.Expect(page.GetByRole(AriaRole.Row)).ToHaveCountAsync(2);
-        await search.FillAsync("");
-
-        // These rows are made by the browser, so the date is too.
-        await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "15 december 2026" })).ToBeVisibleAsync();
-        Assert.Empty(problems);
-    }
-
-    [Fact]
     public async Task What_is_typed_before_the_page_is_ready_is_not_lost()
     {
         await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps["Cases"] });

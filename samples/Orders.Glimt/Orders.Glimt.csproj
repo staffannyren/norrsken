@@ -6,6 +6,11 @@
     <RootNamespace>Orders</RootNamespace>
   </PropertyGroup>
 
+  <!-- The view models are the same as in the React sample. -->
+  <ItemGroup>
+    <Compile Include="..\Orders\Orders.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\Norrsken.AspNetCore\Norrsken.AspNetCore.csproj" />
   </ItemGroup>

@@ -9,8 +9,8 @@ using Microsoft.CodeAnalysis.CSharp;
 namespace Norrsken.Glimt.Generator;
 
 /// <summary>
-/// A piece of markup, as the C# that writes it as HTML and as the string that the browser makes elements of.
-/// client/view.ts describes how the browser finds the holes.
+/// A piece of markup, as the C# that writes it as HTML and as the JavaScript that makes elements of it.
+/// client/glimt.js describes how the browser finds the holes.
 /// </summary>
 internal sealed class Piece
 {
@@ -32,13 +32,12 @@ internal sealed class Piece
     /// <summary>An expression of type Template.</summary>
     public string Server() => $"new({(_isElement ? "true" : "false")}, static (output, holes) => {{ {_server}}})";
 
-    /// <summary>A string in JavaScript: how the holes are used, a new line, and the HTML.</summary>
+    /// <summary>An expression in JavaScript that makes a template: the HTML, and how the holes are used.</summary>
     public string Browser()
     {
         var isSvg = _nodes.OfType<ElementNode>().Any(e => e.Name != "svg" && ElementNode.Svg.Contains(e.Name));
-        var use = $"{{\"b\":[{string.Join(",", _bindings)}]{(_isElement ? ",\"e\":1" : "")}{(isSvg ? ",\"s\":1" : "")}}}";
-        // A dollar sign means an argument in [Emit].
-        return Literal($"{use}\n{_html}").Replace("$", "\\u0024");
+        var use = _isElement ? isSvg ? ", true, true" : ", true" : isSvg ? ", false, true" : "";
+        return $"$.template({Js.String(_html.ToString())}, [{string.Join(", ", _bindings)}]{use})";
     }
 
     /// <param name="nodes">What to write.</param>
@@ -166,13 +165,13 @@ internal sealed class Piece
         }
 
         _bindings.Add($"[[{string.Join(",", path)}],\"class\",[{string.Join(",", parts.Select(p => p.Hole))}],"
-            + $"[{string.Join(",", parts.Select(p => p.Name is null ? "null" : Literal(p.Name)))}]]");
+            + $"[{string.Join(",", parts.Select(p => p.Name is null ? "null" : Js.String(p.Name)))}]]");
         Code($"output.Classes({string.Join(", ", parts.Select(p =>
             p.Hole < 0 ? Literal(p.Name!) : p.Name is null ? $"holes[{p.Hole}]()" : $"holes[{p.Hole}]() is true ? {Literal(p.Name)} : null"))});");
     }
 
     private void Bind(int[] path, string kind, int hole, string? name = null) =>
-        _bindings.Add($"[[{string.Join(",", path)}],\"{kind}\",{hole}{(name is null ? "" : $",{Literal(name)}")}]");
+        _bindings.Add($"[[{string.Join(",", path)}],\"{kind}\",{hole}{(name is null ? "" : $",{Js.String(name)}")}]");
 
     private void Both(string html)
     {

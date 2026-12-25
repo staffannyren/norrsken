@@ -15,24 +15,19 @@ public class JsxLoweringTests
         Assert.Equal(code, Short(new JsxLowering(source, "X").Run()));
 
     [Theory]
-    [InlineData("<br/>", "{'b':[],'e':1}|<br>", "output.Html('<br>');")]
-    [InlineData("<><i>$1</i></>", "{'b':[]}|<i>$1</i>", "output.Html('<i>$1</i>');")]
-    [InlineData("<b title={a}>x{b}</b>", "{'b':[[[0],'attribute',0,'title'],[[0,1],'hole',1]],'e':1}|<b>x<!--$--><!--/--></b>",
+    [InlineData("<br/>", @"$.template(""<br>"", [], true)", "output.Html('<br>');")]
+    [InlineData("<><i>$1</i></>", @"$.template(""<i>$1</i>"", [])", "output.Html('<i>$1</i>');")]
+    [InlineData("<b title={a}>x{b}</b>", @"$.template(""<b>x<!--$--><!--/--></b>"", [[[0],""attribute"",0,""title""], [[0,1],""hole"",1]], true)",
         "output.Html('<b'); output.Attribute('title', holes[0]()); output.Html('>x'); output.Hole(holes[1], true); output.Html('</b>');")]
-    [InlineData("<p>{a}</p>", "{'b':[[[0],'content',0]],'e':1}|<p></p>", "output.Html('<p>'); output.Hole(holes[0], false); output.Html('</p>');")]
-    [InlineData("<path d=\"M\"/>", "{'b':[],'e':1,'s':1}|<path d=\"M\"></path>", "output.Html('<path d=\\\"M\\\"></path>');")]
+    [InlineData("<p>{a}</p>", @"$.template(""<p></p>"", [[[0],""content"",0]], true)", "output.Html('<p>'); output.Hole(holes[0], false); output.Html('</p>');")]
+    [InlineData("<path d=\"M\"/>", @"$.template(""<path d=\""M\""></path>"", [], true, true)", "output.Html('<path d=\\\"M\\\"></path>');")]
     public void Writes_a_template_for_the_browser_and_the_server(string markup, string browser, string server)
     {
         var lowering = new JsxLowering($"return {markup};", "X");
         lowering.Run();
 
-        var code = lowering.MarkupClass();
-
-        Assert.Contains(server.Replace('\'', '"'), code);
-        var template = Literal(browser.Replace('\'', '"').Replace('|', '\n')).Replace("$", "\\u0024");
-        Assert.Contains($"Emit({Literal(template)})", code);
-
-        static string Literal(string text) => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(text, true);
+        Assert.Contains(server.Replace('\'', '"'), lowering.MarkupClass());
+        Assert.Equal(browser, Assert.Single(lowering.Pieces()).Value.Browser());
     }
 
     [Fact]

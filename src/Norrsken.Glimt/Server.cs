@@ -1,20 +1,17 @@
 using System.ComponentModel;
 using System.Globalization;
-using System.Reflection;
 using System.Text;
-using Metano.Annotations;
 
 namespace Norrsken.Glimt;
 
 /// <summary>
-/// Renders views to HTML. client/view.ts takes over the HTML in the browser, and describes how it is marked. The two must
+/// Renders views to HTML. client/glimt.js takes over the HTML in the browser, and describes how it is marked. The two must
 /// go through a page in the same order and agree on every node.
 /// </summary>
-[Ignore]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class Server
 {
-    // Keeps clicks until client/view.ts is ready for them.
+    // Keeps clicks until client/glimt.js is ready for them.
     private const string EarlyClicks =
         "<script>glimtClicks=[];addEventListener('click',glimtClicks.add=e=>glimtClicks.push(e),true)</script>";
 
@@ -73,7 +70,6 @@ public static class Server
 /// <summary>A piece of markup, without what is in its holes.</summary>
 /// <param name="isElement">Whether it is one element, and not several nodes.</param>
 /// <param name="write">Writes it as HTML.</param>
-[Ignore]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class Template(bool isElement, Action<HtmlOutput, Func<object?>[]> write)
 {
@@ -82,7 +78,6 @@ public sealed class Template(bool isElement, Action<HtmlOutput, Func<object?>[]>
 }
 
 /// <summary>Writes the HTML of a page. The generated code calls it.</summary>
-[Ignore]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class HtmlOutput
 {
@@ -126,7 +121,7 @@ public sealed class HtmlOutput
     /// <summary>Writes an attribute that is either there or not.</summary>
     public void Flag(string name, object? value)
     {
-        if (value is not (null or false or "" or 0))
+        if (value is not (null or false or ""))
         {
             Html($" {name}");
         }
@@ -199,17 +194,7 @@ public sealed class HtmlOutput
         return value;
     }
 
-    /// <summary>The text that JavaScript makes of the same value.</summary>
-    private static string ToText(object value) => value switch
-    {
-        string text => text,
-        char character => character.ToString(),
-        Enum when value.GetType().GetCustomAttribute<StringEnumAttribute>() is not null => value.ToString()!,
-        Enum => Convert.ToInt64(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
-        sbyte or byte or short or ushort or int or uint or long or ulong =>
-            ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture),
-        double or float when Math.Abs(Convert.ToDouble(value)) is 0 or (>= 1e-4 and < 1e15) =>
-            ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture),
-        _ => throw new NotSupportedException($"A {value.GetType().Name} looks different in .NET and in JavaScript. Make it a string first."),
-    };
+    /// <summary>The same text as the browser makes of the value. The generator has checked that it can.</summary>
+    private static string ToText(object value) =>
+        value is IFormattable formattable ? formattable.ToString(null, CultureInfo.CurrentCulture) : value.ToString() ?? "";
 }

@@ -7,12 +7,14 @@ const document = ['<html lang="', '"><head>', '</head><body><div id="root">', '<
 
 // Solid uses setTimeout to clean up after a page. V8 has no timers, so the cleanup runs as soon as the page is done.
 const cleanups: (() => void)[] = []
-Object.assign(globalThis, {
-  setTimeout(run: () => void, delay = 0) {
-    if (delay > 0) throw new Error('Timers are not available when a page renders on the server.')
-    cleanups.push(run)
-  },
-})
+if (!('setTimeout' in globalThis)) {
+  Object.assign(globalThis, {
+    setTimeout(run: () => void, delay = 0) {
+      if (delay > 0) throw new Error('Timers are not available when a page renders on the server.')
+      cleanups.push(run)
+    },
+  })
+}
 
 /** @param read Turns the view model into props. */
 export const serve = (pages: Pages, read: (json: string) => any = JSON.parse) =>
