@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 namespace Norrsken;
 
 /// <summary>
-/// Renders a view model with the React page that its <see cref="PageAttribute"/> names.
+/// Renders a view model with the page that its <see cref="PageAttribute"/> names.
 /// </summary>
 public sealed class PageResult : IResult, IStatusCodeHttpResult, IValueHttpResult
 {
@@ -20,7 +20,7 @@ public sealed class PageResult : IResult, IStatusCodeHttpResult, IValueHttpResul
     {
         _page = model.GetType().GetCustomAttribute<PageAttribute>()
             ?? throw new InvalidOperationException(
-                $"'{model.GetType()}' can't be shown as a page. Add [Page(\"...\")] with the name of its TSX file.");
+                $"'{model.GetType()}' can't be shown as a page. Add [Page(\"...\")] with the name of its file.");
         Value = model;
         StatusCode = statusCode;
     }
@@ -41,7 +41,9 @@ public sealed class PageResult : IResult, IStatusCodeHttpResult, IValueHttpResul
         var dotNetPage = services.GetRequiredService<DotNetPages>().Find(Value.GetType());
         var html = dotNetPage is not null
             ? dotNetPage.Render(Value, options.Language)
-            : await services.GetRequiredService<PageRenderer>().RenderAsync(_page.Name, props, options.Language, httpContext.RequestAborted);
+            : await (services.GetService<IJavaScriptRenderer>() ?? throw new InvalidOperationException(
+                    $"'{_page.Name}' is a page in TypeScript. Add the package Norrsken.V8 and call AddNorrskenV8()."))
+                .RenderAsync(_page.Name, props, options.Language, httpContext.RequestAborted);
 
         // The page is a whole document. Norrsken adds what the browser needs to take over.
         var headStart = html.IndexOf("<head>", StringComparison.Ordinal) + "<head>".Length;

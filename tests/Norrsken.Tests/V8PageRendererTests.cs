@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 namespace Norrsken.Tests;
 
 /// <summary>Tests the V8 pool with small scripts in place of a built React app.</summary>
-public sealed class PageRendererTests : IDisposable
+public sealed class V8PageRendererTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("norrsken").FullName;
 
@@ -85,14 +85,14 @@ public sealed class PageRendererTests : IDisposable
         Assert.Equal("Slow", await slow);
     }
 
-    private PageRenderer Create(string script, NorrskenOptions options)
+    private V8PageRenderer Create(string script, V8Options options)
     {
-        Directory.CreateDirectory(Path.Combine(_root, options.BuildPath));
-        File.WriteAllText(Path.Combine(_root, options.BuildPath, "server.js"), script);
-        return new(Options.Create(options), new TestEnvironment(_root), NullLogger<PageRenderer>.Instance);
+        Directory.CreateDirectory(Path.Combine(_root, "dist"));
+        File.WriteAllText(Path.Combine(_root, "dist", "server.js"), script);
+        return new(Options.Create(new NorrskenOptions()), Options.Create(options), new TestEnvironment(_root), NullLogger<V8PageRenderer>.Instance);
     }
 
-    private static Task<string> Render(PageRenderer renderer, string page) =>
+    private static Task<string> Render(V8PageRenderer renderer, string page) =>
         renderer.RenderAsync(page, "{}", "en", TestContext.Current.CancellationToken);
 
     private sealed class TestEnvironment(string root) : IWebHostEnvironment

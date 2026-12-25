@@ -76,7 +76,9 @@ gången. Sätt `CHROMIUM_PATH` om du vill använda en webbläsare som redan är 
 
 ## Så hänger det ihop
 
-- `src/Norrsken.AspNetCore` innehåller `AddNorrsken`, `UseNorrsken`, `MapPage` och poolen av V8-instanser som renderar.
+- `src/Norrsken.AspNetCore` innehåller `AddNorrsken`, `UseNorrsken` och `MapPage`. Det har inga beroenden utanför .NET.
+- `src/Norrsken.V8` renderar React och SolidJS på servern i en pool av V8-instanser. Lägg till det med `AddNorrskenV8()`.
+  Glimt behöver det inte.
 - `src/react` och `src/solid` är npm-paketen `@norrsken/react` och `@norrsken/solid`. En app väljer ett av dem,
   eller Glimt.
 - `src/Norrsken.Glimt` och `src/Norrsken.Glimt.Generator` är tillsammans Glimt. Koden för webbläsaren ligger i mappen `client`.
@@ -95,6 +97,9 @@ Glimt behöver varken Node, npm eller SolidJS. Allt sker i `dotnet build`:
 
 I webbläsaren sköter ett litet eget bibliotek uppdateringarna: `client/reactive.ts` och `client/view.ts`. Det tar över den
 HTML som `Server.cs` skriver, så de två måste ändras tillsammans.
+
+Klick som görs innan sidan är redo sparas av ett litet skript i sidans `<head>` och körs sedan. Om en Content Security
+Policy stoppar skript i sidan går de klicken förlorade, men sidan fungerar.
 
 En sida är en klass med samma namn som filen och en metod som heter `Page`. Typer som används på båda sidor märks med
 `[Transpile]`, och viewmodellen läggs till i en `JsonSerializerContext`. Då är den samma typ i webbläsaren som på servern,

@@ -355,4 +355,18 @@ export function start(render: (json: string) => View) {
     if (field.checked !== field.defaultChecked) field.dispatchEvent(new Event('change', { bubbles: true }))
   }
   fields = []
+  replayClicks()
+}
+
+/** Does what the early clicks should have done. The browser has already followed links and such. */
+function replayClicks() {
+  const clicks = (globalThis as any).glimtClicks as (MouseEvent[] & { add: (e: Event) => void }) | undefined
+  if (!clicks) return // A content security policy may stop the script that keeps them.
+  removeEventListener('click', clicks.add, true)
+  const onlyHandlers = (event: Event) => event.preventDefault()
+  addEventListener('click', onlyHandlers, true)
+  for (const click of clicks.splice(0)) {
+    if (click.target instanceof Element && click.target.isConnected) click.target.dispatchEvent(new MouseEvent('click', click))
+  }
+  removeEventListener('click', onlyHandlers, true)
 }

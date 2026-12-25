@@ -10,13 +10,10 @@ namespace Norrsken;
 /// <summary>Adds Norrsken to an ASP.NET Core app.</summary>
 public static class NorrskenExtensions
 {
-    /// <summary>Adds the services that render React pages.</summary>
+    /// <summary>Adds the services that show pages. Pages in React and SolidJS also need the package Norrsken.V8.</summary>
     public static IServiceCollection AddNorrsken(this IServiceCollection services, Action<NorrskenOptions>? configure = null)
     {
-        var options = services.AddOptions<NorrskenOptions>()
-            .Validate(o => o.MaxRenderers > 0, "NorrskenOptions.MaxRenderers must be at least 1.")
-            .Validate(o => o.RenderTimeout > TimeSpan.Zero, "NorrskenOptions.RenderTimeout must be positive.")
-            .ValidateOnStart();
+        var options = services.AddOptions<NorrskenOptions>();
         if (configure is not null)
         {
             options.Configure(configure);
@@ -24,19 +21,18 @@ public static class NorrskenExtensions
 
         services.AddSingleton<PageJson>();
         services.AddSingleton<ClientAssets>();
-        services.AddSingleton<PageRenderer>();
         services.AddSingleton<DotNetPages>();
         return services;
     }
 
-    /// <summary>Serves the JavaScript and CSS that Vite has built.</summary>
+    /// <summary>Serves the JavaScript and CSS of the client build.</summary>
     public static IApplicationBuilder UseNorrsken(this IApplicationBuilder app)
     {
         var directory = app.ApplicationServices.GetRequiredService<ClientAssets>().Directory;
         if (!Directory.Exists(directory))
         {
             throw new InvalidOperationException(
-                $"There is no client build in '{directory}'. Run 'npm install' and 'npm run build' first.");
+                $"There is no client build in '{directory}'. Run 'npm install' and 'npm run build' first, or 'dotnet build' for pages in C#.");
         }
 
         return app.UseStaticFiles(new StaticFileOptions
@@ -50,7 +46,7 @@ public static class NorrskenExtensions
     }
 
     /// <summary>
-    /// Maps a GET endpoint whose view model is shown as a React page. The view model needs a <see cref="PageAttribute"/>.
+    /// Maps a GET endpoint whose view model is shown as a page. The view model needs a <see cref="PageAttribute"/>.
     /// The handler can also return an <see cref="IResult"/>, such as <c>Results.NotFound()</c>.
     /// </summary>
     public static RouteHandlerBuilder MapPage(
@@ -66,7 +62,7 @@ public static class NorrskenExtensions
             });
 
     /// <summary>
-    /// Shows a view model as a React page. Use it when an endpoint returns different kinds of results,
+    /// Shows a view model as a page. Use it when an endpoint returns different kinds of results,
     /// or a page with another status code than 200.
     /// </summary>
     public static IResult Page(this IResultExtensions results, object model, int? statusCode = null) =>

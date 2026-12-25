@@ -190,6 +190,28 @@ public sealed class GlimtTests(BrowserFixture fixture) : IClassFixture<BrowserFi
         await Assertions.Expect(page.Locator("#items")).ToHaveValueAsync("early");
     }
 
+    [Fact]
+    public async Task What_is_clicked_before_the_page_is_ready_is_not_lost()
+    {
+        await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps["Cases"] });
+        var page = await context.NewPageAsync();
+        var clicked = new TaskCompletionSource();
+        await page.RouteAsync("**/*.js", async route =>
+        {
+            await clicked.Task;
+            await route.ContinueAsync();
+        });
+        await page.GotoAsync("/changes", new() { WaitUntil = WaitUntilState.Commit });
+        var count = page.GetByRole(AriaRole.Button, new() { Name = "Count" });
+        await count.ClickAsync();
+        await count.ClickAsync();
+        clicked.SetResult();
+
+        await Assertions.Expect(page.Locator("#some")).ToHaveTextAsync("Some: 2");
+        await count.ClickAsync();
+        await Assertions.Expect(page.Locator("#some")).ToHaveTextAsync("Some: 3");
+    }
+
     private static async Task<(IPage, List<string>)> Open(IBrowserContext context, string url)
     {
         var page = await context.NewPageAsync();

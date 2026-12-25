@@ -8,9 +8,9 @@ using Microsoft.Extensions.Options;
 namespace Norrsken;
 
 /// <summary>
-/// Renders React pages in a pool of V8 instances. An instance renders one page at a time.
+/// Renders pages in a pool of V8 instances. An instance renders one page at a time.
 /// </summary>
-internal sealed class PageRenderer : IDisposable
+internal sealed class V8PageRenderer : IJavaScriptRenderer, IDisposable
 {
     private readonly ConcurrentBag<V8ScriptEngine> _idle = [];
     private readonly SemaphoreSlim _slots;
@@ -18,16 +18,17 @@ internal sealed class PageRenderer : IDisposable
     private readonly TimeSpan _timeout;
     private readonly ILogger _logger;
 
-    public PageRenderer(IOptions<NorrskenOptions> options, IWebHostEnvironment environment, ILogger<PageRenderer> logger)
+    public V8PageRenderer(
+        IOptions<NorrskenOptions> norrsken, IOptions<V8Options> options, IWebHostEnvironment environment, ILogger<V8PageRenderer> logger)
     {
-        var path = Path.Combine(environment.ContentRootPath, options.Value.BuildPath, "server.js");
+        var path = Path.Combine(environment.ContentRootPath, norrsken.Value.BuildPath, "server.js");
         _bundle = new(() => File.ReadAllText(path));
         _slots = new(options.Value.MaxRenderers);
         _timeout = options.Value.RenderTimeout;
         _logger = logger;
     }
 
-    /// <summary>Returns the whole document as HTML.</summary>
+    /// <inheritdoc />
     public async Task<string> RenderAsync(string page, string propsJson, string language, CancellationToken cancellationToken)
     {
         await _slots.WaitAsync(cancellationToken);

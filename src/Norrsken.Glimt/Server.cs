@@ -14,6 +14,10 @@ namespace Norrsken.Glimt;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class Server
 {
+    // Keeps clicks until client/view.ts is ready for them.
+    private const string EarlyClicks =
+        "<script>glimtClicks=[];addEventListener('click',glimtClicks.add=e=>glimtClicks.push(e),true)</script>";
+
     // A page renders on one thread from start to end.
     [ThreadStatic]
     private static HtmlOutput? _current;
@@ -26,7 +30,7 @@ public static class Server
         try
         {
             body.Hole(page, marks: false);
-            return $"<html lang=\"{HtmlOutput.Escape(language)}\"><head>{body.Title}</head><body><div id=\"root\">{body}</div></body></html>";
+            return $"<html lang=\"{HtmlOutput.Escape(language)}\"><head>{EarlyClicks}{body.Title}</head><body><div id=\"root\">{body}</div></body></html>";
         }
         finally
         {

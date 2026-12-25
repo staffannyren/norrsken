@@ -8,6 +8,7 @@
     <Project Path="src/Norrsken.AspNetCore/Norrsken.AspNetCore.csproj" />
     <Project Path="src/Norrsken.Glimt.Generator/Norrsken.Glimt.Generator.csproj" />
     <Project Path="src/Norrsken.Glimt/Norrsken.Glimt.csproj" />
+    <Project Path="src/Norrsken.V8/Norrsken.V8.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Browser.Tests/Browser.Tests.csproj" />

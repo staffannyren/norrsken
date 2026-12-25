@@ -5,6 +5,7 @@ using Orders;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddNorrsken(options => options.Language = "sv");
+builder.Services.AddNorrskenV8();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
 builder.Services.AddSingleton<OrderStore>();

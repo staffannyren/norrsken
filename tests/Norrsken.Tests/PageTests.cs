@@ -125,13 +125,28 @@ public sealed partial class PageTests(WebApplicationFactory<Program> factory) : 
         Assert.Contains("Pages/Orders/Missing.tsx", error.Message);
     }
 
+    [Fact]
+    public async Task A_React_page_without_V8_gives_an_error_that_says_what_to_add()
+    {
+        using var client = CreateClient(app => app.MapPage("/test", () => new OrdersIndex([Order])), addV8: false);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetAsync("/test", Cancellation));
+
+        Assert.Contains("AddNorrskenV8()", error.Message);
+    }
+
     /// <summary>A client for an app of its own that uses the sample's client build.</summary>
-    private HttpClient CreateClient(Action<WebApplication> map)
+    private HttpClient CreateClient(Action<WebApplication> map, bool addV8 = true)
     {
         var sample = factory.Services.GetRequiredService<IWebHostEnvironment>().ContentRootPath;
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = sample });
         builder.WebHost.UseTestServer();
         builder.Services.AddNorrsken();
+        if (addV8)
+        {
+            builder.Services.AddNorrskenV8();
+        }
+
         builder.Services.ConfigureHttpJsonOptions(options =>
             options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
         _app = builder.Build();
