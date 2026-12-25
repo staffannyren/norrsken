@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Reflection;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Norrsken;
 
@@ -10,6 +11,9 @@ public interface IDotNetPage
 {
     /// <summary>Returns the whole document as HTML. It must be what the page's JavaScript expects to take over.</summary>
     string Render(object model, string language);
+
+    /// <summary>How the page's JavaScript reads the view model.</summary>
+    JsonTypeInfo Json { get; }
 }
 
 /// <summary>Tells which page shows a view model in the same assembly. Generated code has it.</summary>

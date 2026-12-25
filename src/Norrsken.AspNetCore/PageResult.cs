@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -36,9 +37,10 @@ public sealed class PageResult : IResult, IStatusCodeHttpResult, IValueHttpResul
     {
         var services = httpContext.RequestServices;
         var options = services.GetRequiredService<IOptions<NorrskenOptions>>().Value;
-        var props = JsonSerializer.Serialize(Value, Value.GetType(), services.GetRequiredService<PageJson>().Options);
         var head = services.GetRequiredService<ClientAssets>().HeadTags(_page.Name);
         var dotNetPage = services.GetRequiredService<DotNetPages>().Find(Value.GetType());
+        var json = services.GetRequiredService<PageJson>();
+        var props = JsonSerializer.Serialize(Value, Value.GetType(), dotNetPage is null ? json.Options : json.OptionsFor(dotNetPage));
         var html = dotNetPage is not null
             ? dotNetPage.Render(Value, options.Language)
             : await (services.GetService<IJavaScriptRenderer>() ?? throw new InvalidOperationException(
@@ -73,13 +75,18 @@ public sealed class PageResult : IResult, IStatusCodeHttpResult, IValueHttpResul
 }
 
 /// <summary>
-/// The app's own JSON settings from <c>ConfigureHttpJsonOptions</c>, made safe to place inside HTML.
+/// JSON settings made safe to place inside HTML: the app's own from <c>ConfigureHttpJsonOptions</c>, or for a page in C#
+/// those of its <c>JsonSerializerContext</c>, since that is what reads the JSON in the browser.
 /// ASP.NET Core's default encoder leaves <c>&lt;</c> as it is, so a value could otherwise close the script tag.
 /// </summary>
 internal sealed class PageJson(IOptions<JsonOptions> options)
 {
-    public JsonSerializerOptions Options { get; } = new(options.Value.SerializerOptions)
-    {
-        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
-    };
+    private readonly ConcurrentDictionary<IDotNetPage, JsonSerializerOptions> _pages = new();
+
+    public JsonSerializerOptions Options { get; } = Safe(options.Value.SerializerOptions);
+
+    public JsonSerializerOptions OptionsFor(IDotNetPage page) => _pages.GetOrAdd(page, static page => Safe(page.Json.Options));
+
+    private static JsonSerializerOptions Safe(JsonSerializerOptions options) =>
+        new(options) { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
 }

@@ -110,6 +110,8 @@ public sealed class GlimtGenerator : IIncrementalGenerator
             {
                 public string Render(object model, string language) =>
                     global::Norrsken.Glimt.Server.Document(language, () => global::{{file.PageClass}}.Page((global::{{model}})model));
+
+                public System.Text.Json.Serialization.Metadata.JsonTypeInfo Json => {{typeInfo}};
             }
 
             """);
