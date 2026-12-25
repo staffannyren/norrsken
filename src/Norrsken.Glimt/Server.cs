@@ -101,6 +101,10 @@ public static class Server
     public static string Flag(string name, object? value) =>
         value is null or false or "" or 0 ? "" : $" {name}";
 
+    /// <summary>A class attribute with the names that apply.</summary>
+    public static string Classes(params object?[] names) =>
+        Attribute("class", string.Join(' ', names.Where(n => n is not (null or "")).Select(n => ToText(n!))));
+
     /// <summary>The value of a style attribute.</summary>
     public static string Style(object? value) => value is null ? "" : AttributeText(value);
 

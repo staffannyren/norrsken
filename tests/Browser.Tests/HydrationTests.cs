@@ -42,6 +42,21 @@ public sealed class HydrationTests(BrowserFixture fixture) : IClassFixture<Brows
     }
 
     [Fact]
+    public async Task The_browser_takes_over_a_component_from_npm()
+    {
+        await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps["Cases"] });
+        var page = await context.NewPageAsync();
+        var problems = new List<string>();
+        page.PageError += (_, error) => problems.Add(error);
+
+        await page.GotoAsync("/npm");
+        await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+
+        await Assertions.Expect(page.Locator("svg.lucide-house")).ToHaveCountAsync(1);
+        Assert.Empty(problems);
+    }
+
+    [Fact]
     public async Task The_browser_takes_over_all_kinds_of_markup_from_DotNet()
     {
         await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps["Cases"] });
@@ -59,6 +74,7 @@ public sealed class HydrationTests(BrowserFixture fixture) : IClassFixture<Brows
         var button = page.GetByRole(AriaRole.Button);
         await button.ClickAsync();
         await Assertions.Expect(button).ToHaveTextAsync("Clicked 1 times");
+        await Assertions.Expect(page.GetByText("classes")).ToHaveClassAsync("one $two active a-b");
 
         Assert.True(await page.EvaluateAsync<bool>("[...document.querySelectorAll('#root *')].every(e => e.fromServer)"));
         Assert.Equal(

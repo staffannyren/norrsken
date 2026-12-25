@@ -1,0 +1,16 @@
+using Metano.Annotations;
+
+namespace GlimtApp.Pages;
+
+public static class Npm
+{
+    public static View Page(NpmModel model) => <main><h1><Icon size={32} /> {model.Label}</h1></main>;
+
+    static View Icon(int size) => House(new(size));
+
+    [Import("House", from: "lucide-solid")]
+    static View House(IconProps props) => throw new NotSupportedException("Icons need V8.");
+}
+
+[PlainObject]
+public record IconProps(int Size);

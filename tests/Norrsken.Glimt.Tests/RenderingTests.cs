@@ -21,6 +21,10 @@ public class RenderingTests
     }
 
     [Fact]
+    public async Task A_page_with_a_component_from_npm_renders_in_V8() =>
+        Assert.Contains("lucide-house", await Render("DotNet", "/npm"));
+
+    [Fact]
     public async Task Text_can_not_become_HTML() =>
         Assert.DoesNotContain("Åsa & \"Bo\" <b>", (await Render("V8", "/cases")).Split("norrsken-props")[0]);
 

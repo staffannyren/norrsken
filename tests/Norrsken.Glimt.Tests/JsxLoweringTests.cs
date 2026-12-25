@@ -46,6 +46,19 @@ public class JsxLoweringTests
         Assert.Equal("y = d;", lines[9]);
     }
 
+    [Theory]
+    [InlineData("<p classList={x}/>", "Use class or class:name={condition} instead of classList.")]
+    [InlineData("<p textContent={x}/>", "Write the content between the tags instead of in textContent.")]
+    [InlineData("<p class:big/>", "Expected a condition, as in class:big={true}.")]
+    [InlineData("<p innerHTML={x}>y</p>", "<p> can't have both innerHTML and content.")]
+    public void Says_what_to_write_instead(string markup, string message)
+    {
+        var error = Assert.Throws<JsxException>(() => new JsxLowering($"return {markup};", "X").Run());
+
+        Assert.Equal(message, error.Message);
+        Assert.InRange(error.Position, 7, 20);
+    }
+
     [Fact]
     public void Says_which_tag_is_wrong()
     {

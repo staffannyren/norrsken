@@ -33,6 +33,8 @@ public class GlimtGeneratorTests
         var entry = Assert.Single(result.GeneratedTrees, t => t.FilePath.EndsWith("Pages_Index.Entry.g.cs")).ToString();
         Assert.Contains("App.Index.Page(", entry);
         Assert.Contains("PageJson.Default.Model", entry);
+        var server = Assert.Single(result.GeneratedTrees, t => t.FilePath.EndsWith("Pages_Index.Server.g.cs")).ToString();
+        Assert.Contains("DotNetPage(typeof(global::App.Model)", server);
     }
 
     [Fact]

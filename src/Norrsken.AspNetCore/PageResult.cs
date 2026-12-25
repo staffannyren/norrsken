@@ -14,11 +14,11 @@ namespace Norrsken;
 /// </summary>
 public sealed class PageResult : IResult, IStatusCodeHttpResult, IValueHttpResult
 {
-    private readonly string _page;
+    private readonly PageAttribute _page;
 
     internal PageResult(object model, int? statusCode = null)
     {
-        _page = model.GetType().GetCustomAttribute<PageAttribute>()?.Name
+        _page = model.GetType().GetCustomAttribute<PageAttribute>()
             ?? throw new InvalidOperationException(
                 $"'{model.GetType()}' can't be shown as a page. Add [Page(\"...\")] with the name of its TSX file.");
         Value = model;
@@ -37,15 +37,16 @@ public sealed class PageResult : IResult, IStatusCodeHttpResult, IValueHttpResul
         var services = httpContext.RequestServices;
         var options = services.GetRequiredService<IOptions<NorrskenOptions>>().Value;
         var props = JsonSerializer.Serialize(Value, Value.GetType(), services.GetRequiredService<PageJson>().Options);
-        var head = services.GetRequiredService<ClientAssets>().HeadTags(_page);
-        var html = options.Renderers.TryGetValue(Value.GetType(), out var render)
-            ? render(Value, options.Language)
-            : await services.GetRequiredService<PageRenderer>().RenderAsync(_page, props, options.Language, httpContext.RequestAborted);
+        var head = services.GetRequiredService<ClientAssets>().HeadTags(_page.Name);
+        var dotNetPage = _page.UseV8 || options.UseV8 ? null : services.GetRequiredService<DotNetPages>().Find(Value.GetType());
+        var html = dotNetPage is not null
+            ? dotNetPage.Render(Value, options.Language)
+            : await services.GetRequiredService<PageRenderer>().RenderAsync(_page.Name, props, options.Language, httpContext.RequestAborted);
 
-        // React writes the document. Norrsken adds what the browser needs to take over.
+        // The page is a whole document. Norrsken adds what the browser needs to take over.
         var headStart = html.IndexOf("<head>", StringComparison.Ordinal) + "<head>".Length;
         var bodyEnd = html.LastIndexOf("</body>", StringComparison.Ordinal);
-        var page = HtmlEncoder.Default.Encode(_page);
+        var page = HtmlEncoder.Default.Encode(_page.Name);
 
         if (StatusCode is { } statusCode)
         {

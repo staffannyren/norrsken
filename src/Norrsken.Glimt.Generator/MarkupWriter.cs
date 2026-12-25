@@ -84,6 +84,23 @@ internal sealed class MarkupWriter : LineWriter
         return new(index, constant);
     }
 
+    /// <summary>Adds TSX that refers to arguments.</summary>
+    public void Code(string tsx) => _tsx.Append(tsx);
+
+    /// <summary>Adds an argument for the value of an attribute, without putting it in the TSX.</summary>
+    public int AttributeArgument(int line, string code)
+    {
+        MoveTo(line);
+        return Argument($"{Functions}.Attribute({Functions}.Show({code}))", "object? hole");
+    }
+
+    /// <summary>Adds an argument for whether something is so, without putting it in the TSX.</summary>
+    public int Condition(int line, string code)
+    {
+        MoveTo(line);
+        return Argument(code, "bool hole");
+    }
+
     public string Finish(int line, Node node)
     {
         _finished((_tsx.ToString(), string.Join(", ", _parameters), node.View()));

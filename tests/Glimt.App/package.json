@@ -7,7 +7,8 @@
     "typecheck": "glimt && tsc"
   },
   "dependencies": {
-    "@norrsken/glimt": "*"
+    "@norrsken/glimt": "*",
+    "lucide-solid": "^1.96.0"
   },
   "devDependencies": {
     "typescript": "^7.1.2",

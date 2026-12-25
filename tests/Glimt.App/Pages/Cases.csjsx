@@ -48,6 +48,13 @@ public static class Cases
             <div>{For(() => Enumerable.Range(0, 12).ToList(), n => <span id={UniqueId()}>{n}</span>)}</div>
             <div>{model.Yes ? <Word word="plain" /> : null}</div>
             <button type="button" onclick={() => clicks.Value++}>Clicked {clicks} times</button>
+            <div class="  one   $two " class:active={model.Yes} class:hidden={!model.Yes} class:a-b={clicks.Value > 0} title="t">classes</div>
+            <div class={model.Missing} class:x={model.Yes} />
+            <div class:x={!model.Yes} class={model.Name}>class last</div>
+            <div class:never={!model.Yes}></div>
+            <div innerHTML={"<u>" + model.Count + "</u> & more"} />
+            <p innerHTML="<u>quoted</u>"></p>
+            <p class="a&quot;b">x</p>
             <span />
         </>;
     }

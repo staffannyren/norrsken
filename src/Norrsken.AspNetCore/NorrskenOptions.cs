@@ -15,15 +15,11 @@ public sealed class NorrskenOptions
     /// </summary>
     public int MaxRenderers { get; set; } = Environment.ProcessorCount;
 
-    /// <summary>How long one page may render before it is stopped.</summary>
+    /// <summary>How long V8 may render one page before it is stopped. A page that .NET renders isn't stopped.</summary>
     public TimeSpan RenderTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
-    internal Dictionary<Type, Func<object, string, string>> Renderers { get; } = [];
-
     /// <summary>
-    /// Renders the page for a view model in .NET instead of in V8. The HTML must be what the page's JavaScript expects.
+    /// Renders every page in V8, also those that .NET can render. It is the way out if the two should ever differ.
     /// </summary>
-    /// <param name="render">Gets the view model and the language, and returns the whole document.</param>
-    public void RenderWith<TModel>(Func<TModel, string, string> render) =>
-        Renderers[typeof(TModel)] = (model, language) => render((TModel)model, language);
+    public bool UseV8 { get; set; }
 }

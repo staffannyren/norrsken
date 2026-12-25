@@ -25,6 +25,7 @@ public static class NorrskenExtensions
         services.AddSingleton<PageJson>();
         services.AddSingleton<ClientAssets>();
         services.AddSingleton<PageRenderer>();
+        services.AddSingleton<DotNetPages>();
         return services;
     }
 

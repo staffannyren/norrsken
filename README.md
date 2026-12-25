@@ -84,7 +84,7 @@ Vite bygger sidorna två gånger: uppdelade i filer för webbläsaren (`dist/cli
 
 1. Generatorn tar hand om JSX i `.csjsx`-filerna, så att resten är vanlig C#. Fel i C# visas på rätt rad i filen.
 2. [Metano](https://github.com/danfma/metano) översätter C# till TypeScript i `obj/glimt`.
-3. Vite bygger resultatet som vanliga Solid-sidor.
+3. Vite bygger resultatet som vanliga Solid-sidor för webbläsaren.
 
 En sida är en klass med samma namn som filen och en metod som heter `Page`. Typer som används på båda sidor märks med
 `[Transpile]`, och viewmodellen läggs till i en `JsonSerializerContext`. Då är den samma typ i webbläsaren som på servern,
@@ -94,15 +94,19 @@ Bara en del av .NET går att översätta. `ToString("N2")`, `Regex` och `DateTim
 igenom utan varning och fungerar inte. Det som saknas skriver du som JavaScript med `[Emit]`, se
 `samples/Orders.Glimt/Pages/Format.cs`. Editorer förstår ännu inte `.csjsx`.
 
-Med `builder.Services.AddGlimt()` renderas sidorna direkt i .NET i stället för i V8. Det är ett försök. HTML:en måste vara
-exakt den som SolidJS själv skulle göra, och testerna jämför de två. `classList`, `innerHTML` och attribut som `class:aktiv`
-fungerar inte där ännu. Metoder med `[Emit]` behöver även C#-kod som ger samma text. Tidsgränsen `RenderTimeout` gäller
-bara V8.
+Servern kör sidorna som vanlig C# och skriver samma HTML som SolidJS skulle göra, så V8 behövs inte. Därför behöver en
+metod med `[Emit]` även C#-kod som ger exakt samma text.
+
+.NET kan inte köra npm-komponenter. En sida som använder dem renderas i V8 om du skriver `[Page("Orders/Map", UseV8 = true)]`.
+Exemplet i `tests/Glimt.App/Pages/Npm.csjsx` visar hur du når en npm-komponent från C#.
+
+Klasser som bara gäller ibland skriver du som `class:active={villkor}`.
 
 ## Bra att veta
 
 - I SolidJS sätter du sidans titel med `<Title>` från `@solidjs/meta`, och i Glimt med `<Title>`. I React räcker `<title>`.
 - `@norrsken/solid` använder SolidJS 1.9. Vite-tillägget för SolidJS 2 är fortfarande en förhandsversion.
+- `RenderTimeout` stoppar en sida som fastnar i V8, men inte en Glimt-sida som .NET renderar.
 - V8 är inte Node. `fetch`, timers, `URL` och filsystem saknas när en sida renderas på servern. Hämta data i C#.
 - Variabler utanför komponenterna lever kvar mellan förfrågningar och delas av alla besökare. Lägg aldrig användardata där.
 - Viewmodeller skickas till webbläsaren i sin helhet, även fält som sidan inte visar.

@@ -155,6 +155,7 @@ public sealed class JsxLowering(string source, string className)
             if (At("/>"))
             {
                 _position += 2;
+                html.Code(element.ClassTsx());
                 html.Text(Void.Contains(name) ? " />" : $"></{name}>");
                 return element;
             }
@@ -165,10 +166,54 @@ public sealed class JsxLowering(string source, string className)
                 break;
             }
 
+            var at = _position;
             var attribute = Name();
             if (attribute.Length == 0)
             {
                 throw Error($"Expected an attribute or '>' in <{name}>.");
+            }
+
+            if (ElementNode.Problem(attribute) is { } problem)
+            {
+                _position = at;
+                throw Error(problem);
+            }
+
+            if (attribute.StartsWith("class:"))
+            {
+                SkipSpace();
+                if (!At("={"))
+                {
+                    throw Error($"Expected a condition, as in {attribute}={{true}}.");
+                }
+
+                _position++;
+                var line = Line;
+                element.Classes.Add((attribute.Substring("class:".Length), html.Condition(line, Braces())));
+                continue;
+            }
+
+            if (attribute == "class")
+            {
+                // It is written last, together with any class:name.
+                if (!At("="))
+                {
+                    continue;
+                }
+
+                _position++;
+                if (At("{"))
+                {
+                    var line = Line;
+                    element.Class = html.AttributeArgument(line, Braces());
+                }
+                else
+                {
+                    var quoted = Quoted();
+                    element.Class = quoted.Substring(1, quoted.Length - 2);
+                }
+
+                continue;
             }
 
             html.Text(" " + attribute);
@@ -195,6 +240,7 @@ public sealed class JsxLowering(string source, string className)
             }
         }
 
+        html.Code(element.ClassTsx());
         if (Void.Contains(name))
         {
             html.Text(" />");
@@ -203,6 +249,12 @@ public sealed class JsxLowering(string source, string className)
 
         html.Text(">");
         Children(html, name, start, element.Children, outermost: false);
+        if (element.Children.Count > 0 && element.Attributes.Any(a => a.Name == "innerHTML"))
+        {
+            _position = start;
+            throw Error($"<{name}> can't have both innerHTML and content.");
+        }
+
         html.Text($"</{name}>");
         return element;
     }

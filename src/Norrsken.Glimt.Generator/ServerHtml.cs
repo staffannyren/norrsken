@@ -82,35 +82,60 @@ internal sealed class ElementNode(string name, int? key) : Node
         "textPath", "tref", "tspan", "use", "view", "vkern",
     ];
 
-    private static readonly HashSet<string> ChildProperties = ["innerHTML", "textContent", "innerText", "children"];
-
     private readonly StringBuilder _text = new();
     private readonly List<string> _parts = [];
 
     /// <summary>The attributes: their names, and a quoted value, a hole or nothing.</summary>
     public List<(string Name, object? Value)> Attributes { get; } = [];
 
+    /// <summary>The class attribute: a quoted value, a hole or nothing.</summary>
+    public object? Class { get; set; }
+
+    /// <summary>The names in class:name, and the holes that tell when they apply.</summary>
+    public List<(string Name, int Hole)> Classes { get; } = [];
+
     public List<Node> Children { get; } = [];
+
+    /// <summary>What to use in place of an attribute that doesn't work in C#, if it is one.</summary>
+    public static string? Problem(string attribute) => attribute switch
+    {
+        "className" or "classList" => $"Use class or class:name={{condition}} instead of {attribute}.",
+        "textContent" or "innerText" or "children" => $"Write the content between the tags instead of in {attribute}.",
+        _ when attribute.StartsWith("style:") => $"Use style={{\"...\"}} instead of {attribute}.",
+        _ when attribute.StartsWith("use:") || attribute.StartsWith("attr:") || attribute.StartsWith("bool:") || attribute.StartsWith("prop:") =>
+            $"{attribute} isn't supported.",
+        _ => null,
+    };
+
+    /// <summary>
+    /// The class attribute as TSX. SolidJS has class:name too, but this way its compiler sees an ordinary attribute, and
+    /// the server only has to do what the expression does.
+    /// </summary>
+    public string ClassTsx()
+    {
+        if (Classes.Count == 0)
+        {
+            return Class switch
+            {
+                int hole => $" class={{${hole}}}",
+                string quoted => $" class=\"{quoted.Replace("\"", "&quot;").Replace("$", "&#36;")}\"",
+                _ => "",
+            };
+        }
+
+        var names = Classes.Select(c => $"${c.Hole} ? {Script(c.Name)} : ''");
+        var first = Class switch { int hole => $"${hole}, ", string quoted => Script(Decode(quoted)) + ", ", _ => "" };
+        return $" class={{[{first}{string.Join(", ", names)}].filter(Boolean).join(' ')}}";
+
+        static string Script(string text) => Literal(text).Replace("$", "\\u0024");
+    }
 
     public override string View()
     {
-        if (Unsupported() is { } attribute)
-        {
-            return $"throw new global::System.NotSupportedException({Literal($"'{attribute}' in <{name}> can't be rendered in .NET yet.")})";
-        }
-
         Write(_text, _parts);
         Flush(_text, _parts);
         return $"{Server}.Html(string.Concat(new string?[] {{ {string.Join(", ", _parts)} }}))";
     }
-
-    private string? Unsupported() =>
-        Attributes.Select(a => a.Name).FirstOrDefault(a =>
-            a == "classList"
-            || ChildProperties.Contains(a)
-            || a.StartsWith("class:") || a.StartsWith("style:") || a.StartsWith("use:")
-            || a.StartsWith("prop:") || a.StartsWith("attr:") || a.StartsWith("bool:"))
-        ?? Children.OfType<ElementNode>().Select(c => c.Unsupported()).FirstOrDefault(a => a is not null);
 
     private void Write(StringBuilder text, List<string> parts)
     {
@@ -125,10 +150,33 @@ internal sealed class ElementNode(string name, int? key) : Node
             WriteAttribute(attribute, value);
         }
 
+        if (Classes.Count > 0)
+        {
+            var all = Classes.Select(c => $"hole{c.Hole} ? {Literal(c.Name)} : null");
+            var first = Class switch { int hole => $"hole{hole}, ", string quoted => Literal(Decode(quoted)) + ", ", _ => "" };
+            Add($"{Server}.Classes({first}{string.Join(", ", all)})");
+        }
+        else if (Class is not null)
+        {
+            WriteAttribute("class", Class);
+        }
+
         text.Append('>');
         if (JsxLowering.Void.Contains(name))
         {
             return;
+        }
+
+        if (Attributes.FirstOrDefault(a => a.Name == "innerHTML").Value is { } inner)
+        {
+            if (inner is int hole)
+            {
+                Add($"{Server}.Raw(hole{hole})");
+            }
+            else
+            {
+                text.Append(WebUtility.HtmlDecode((string)inner));
+            }
         }
 
         var raw = name is "script" or "style";
@@ -165,7 +213,12 @@ internal sealed class ElementNode(string name, int? key) : Node
 
         void WriteAttribute(string attribute, object? value)
         {
-            var html = attribute switch { "className" => "class", "htmlFor" => "for", _ => attribute };
+            if (attribute == "innerHTML")
+            {
+                return;
+            }
+
+            var html = attribute == "htmlFor" ? "for" : attribute;
             html = Svg.Contains(name) ? html : html.ToLowerInvariant();
             if (value is int hole)
             {
@@ -209,6 +262,8 @@ internal sealed class ElementNode(string name, int? key) : Node
             text.Clear();
         }
     }
+
+    private static string Decode(string quoted) => CollapseSpace(WebUtility.HtmlDecode(quoted)).Trim();
 
     private static string Escape(string text, char delimiter, string escaped) =>
         text.Replace("&", "&amp;").Replace(delimiter.ToString(), escaped);
