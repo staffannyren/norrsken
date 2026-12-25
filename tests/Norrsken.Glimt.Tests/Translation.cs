@@ -16,7 +16,7 @@ namespace Norrsken.Glimt.Tests;
 internal static class Translation
 {
     private const string Usings = """
-        using System; using System.Collections.Generic; using System.Globalization; using System.Linq;
+        using System; using System.Collections.Generic; using System.Globalization; using System.Linq; using System.Threading.Tasks;
         using Norrsken.Glimt; using static Norrsken.Glimt.Markup; using static Norrsken.Glimt.Reactive;
 
         """;

@@ -6,9 +6,4 @@
     <RootNamespace>GlimtApp</RootNamespace>
   </PropertyGroup>
 
-  <ItemGroup>
-    <ProjectReference Include="..\..\src\Norrsken.AspNetCore\Norrsken.AspNetCore.csproj" />
-  </ItemGroup>
-
-
 </Project>

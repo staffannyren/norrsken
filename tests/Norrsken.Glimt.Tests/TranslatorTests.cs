@@ -14,6 +14,7 @@ public class TranslatorTests
         public record Pair(Item A, Status B);
         public class Counter(int start) { private int _value = start; public int Steps { get; private set; } public int Next() { Steps++; return _value += start; } }
         public class Todo { public string Text { get; set; } = "none"; public bool Done { get; set; } public List<string> Tags { get; } = []; }
+        public readonly record struct Point(int X, int Y) { public int Length => X + Y; }
         public class Range { public int Low { get; } public int High { get; } public Range(int a, int b) { Low = Math.Min(a, b); High = Math.Max(a, b); } }
 
         """;
@@ -219,6 +220,13 @@ public class TranslatorTests
                     return text + id + name;
                 }
 
+                public static string Structs()
+                {
+                    var (a, b) = (new Point(1, 2), new Point { X = 1, Y = 2 });
+                    var c = a with { X = 5 };
+                    return $"{a == b} {a == c} {a.X + c.X} {c.Length}";
+                }
+
                 public static string Names()
                 {
                     var function = 1; var @class = 2; var arguments = 3; var net = 4; var self = 5;
@@ -231,13 +239,32 @@ public class TranslatorTests
         Same(Translation.Run(code, CultureInfo.InvariantCulture), name => name);
     }
 
+    [Fact]
+    public void A_method_can_have_JavaScript_of_its_own()
+    {
+        var result = Assert.Single(Translation.Run("""
+            public static class Test
+            {
+                [JavaScript("`${name.toUpperCase()} in the browser`")]
+                static string Where(string name) => name + " on the server";
+                public static string Run() => Where("a" + 1);
+            }
+            """, CultureInfo.InvariantCulture));
+
+        Assert.Equal(("Run", "a1 on the server", "A1 in the browser"), result);
+    }
+
     [Theory]
     [InlineData("new System.Net.Http.HttpClient()", "'HttpClient' can't be used in a page. Get the data in the endpoint, and send it in the view model.")]
     [InlineData("DateTime.Now.Year", "'DateTime.Now' can't be used in a page. The time is not the same on the server and in the browser. Send it in the view model.")]
+    [InlineData("System.Text.RegularExpressions.Regex.IsMatch(\"a\", \"b\")", "'System.Text.RegularExpressions.Regex.IsMatch(string, string)' isn't available in the browser.")]
+    [InlineData("new Func<Task>(async () => await Task.Delay(1))", "An async function isn't supported in pages.")]
     [InlineData("Environment.MachineName", "'System.Environment.MachineName' isn't available in the browser.")]
     [InlineData("Count++", "'Count' is shared by all visitors on the server. Use a signal, or make it readonly.")]
     [InlineData("1.5.ToString(\"E3\")", "The format \"E3\" isn't supported for 'double' in a page.")]
     [InlineData("1.ToString(CultureInfo.GetCultureInfo(\"sv\"))", "A page can only use the current culture or CultureInfo.InvariantCulture.")]
+    [InlineData("new Box { Size = 1 }.Grow()", "Changing the struct 'Box' isn't supported in pages.")]
+    [InlineData("new Func<int>(() => { var t = (1, 2); return t.Item1 = 3; })()", "Changing a tuple isn't supported in pages.")]
     [InlineData("Helper()", "'System.IO.File.ReadAllText(string)' isn't available in the browser.")]
     [InlineData("(object)1", "A page can't use a 'int' as an object. Make it a string first.")]
     public void What_the_browser_does_not_have_is_an_error(string expression, string message)
@@ -245,6 +272,7 @@ public class TranslatorTests
         var errors = Translation.Errors($$"""
             public static class Test
             {
+                struct Box { public int Size; public int Grow() => ++Size; }
                 static int Count;
                 static string Helper() => System.IO.File.ReadAllText("x");
                 public static void Run() { var x = {{expression}}; }

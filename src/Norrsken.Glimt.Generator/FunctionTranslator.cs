@@ -1133,7 +1133,8 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
                 translator.Use(field.Field);
                 return Simple($"{Keep(field.Instance)}.{field.Field.Name}");
             case IFieldReferenceOperation { Field.IsStatic: false, Instance: not null } field:
-                return Simple(Expression(field));
+                Unsupported(field, "Changing a tuple");
+                return Simple("undefined");
             case IFieldReferenceOperation field:
                 return Simple(translator.Static(field.Field, target));
             case IPropertyReferenceOperation { Property.Name: "Value", Instance: not null } signal when signal.Property.ContainingType.Name == "Signal"
@@ -1200,8 +1201,10 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
 
     private void CheckStruct(ITypeSymbol type, IOperation instance)
     {
-        // Structs aren't copied, so they mustn't change.
-        if (type.IsValueType && instance is not IInstanceReferenceOperation)
+        // Structs aren't copied, so they mustn't change once they are made.
+        var isNew = instance is IInstanceReferenceOperation reference
+            && (reference.ReferenceKind == InstanceReferenceKind.ImplicitReceiver || method is null or { MethodKind: MethodKind.Constructor });
+        if (type.IsValueType && !isNew)
         {
             Unsupported(instance, $"Changing the struct '{type.Name}'");
         }

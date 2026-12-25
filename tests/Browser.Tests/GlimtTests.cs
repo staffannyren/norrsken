@@ -154,6 +154,25 @@ public sealed class GlimtTests(BrowserFixture fixture) : IClassFixture<BrowserFi
     }
 
     [Fact]
+    public async Task Rows_that_the_browser_makes_are_like_those_from_the_server()
+    {
+        await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps["Glimt"] });
+        var (page, problems) = await Open(context, "/orders");
+        var table = page.GetByRole(AriaRole.Table);
+        var expected = await table.InnerHTMLAsync();
+
+        await page.GetByLabel("Sök kund").FillAsync("nobody");
+        await Assertions.Expect(page.GetByRole(AriaRole.Row)).ToHaveCountAsync(1);
+        await page.GetByLabel("Sök kund").FillAsync("");
+        await Assertions.Expect(page.GetByRole(AriaRole.Row)).ToHaveCountAsync(5);
+
+        Assert.Contains("15 december 2026", expected);
+        Assert.Contains("1250,50", expected);
+        Assert.Equal(expected, await table.InnerHTMLAsync());
+        Assert.Empty(problems);
+    }
+
+    [Fact]
     public async Task What_is_typed_before_the_page_is_ready_is_not_lost()
     {
         await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps["Cases"] });

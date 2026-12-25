@@ -11,8 +11,4 @@
     <Compile Include="..\Orders\Orders.cs" />
   </ItemGroup>
 
-  <ItemGroup>
-    <ProjectReference Include="..\..\src\Norrsken.AspNetCore\Norrsken.AspNetCore.csproj" />
-  </ItemGroup>
-
 </Project>
