@@ -41,6 +41,32 @@ public sealed class HydrationTests(BrowserFixture fixture) : IClassFixture<Brows
         Assert.Empty(problems);
     }
 
+    [Fact]
+    public async Task The_browser_takes_over_all_kinds_of_markup_from_DotNet()
+    {
+        await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps["Cases"] });
+        var page = await context.NewPageAsync();
+        var problems = new List<string>();
+        page.PageError += (_, error) => problems.Add(error);
+        await page.AddInitScriptAsync("""
+            document.addEventListener('DOMContentLoaded', () => {
+              document.querySelectorAll('#root *').forEach(e => { e.fromServer = true })
+              window.textFromServer = document.querySelector('#root').innerText
+            })
+            """);
+        await page.GotoAsync("/cases");
+
+        var button = page.GetByRole(AriaRole.Button);
+        await button.ClickAsync();
+        await Assertions.Expect(button).ToHaveTextAsync("Clicked 1 times");
+
+        Assert.True(await page.EvaluateAsync<bool>("[...document.querySelectorAll('#root *')].every(e => e.fromServer)"));
+        Assert.Equal(
+            await page.EvaluateAsync<string>("textFromServer.replace('Clicked 0', 'Clicked 1')"),
+            await page.EvaluateAsync<string>("document.querySelector('#root').innerText"));
+        Assert.Empty(problems);
+    }
+
     [Theory]
     [InlineData("React")]
     [InlineData("Solid")]

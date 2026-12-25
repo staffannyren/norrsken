@@ -17,4 +17,13 @@ public sealed class NorrskenOptions
 
     /// <summary>How long one page may render before it is stopped.</summary>
     public TimeSpan RenderTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+    internal Dictionary<Type, Func<object, string, string>> Renderers { get; } = [];
+
+    /// <summary>
+    /// Renders the page for a view model in .NET instead of in V8. The HTML must be what the page's JavaScript expects.
+    /// </summary>
+    /// <param name="render">Gets the view model and the language, and returns the whole document.</param>
+    public void RenderWith<TModel>(Func<TModel, string, string> render) =>
+        Renderers[typeof(TModel)] = (model, language) => render((TModel)model, language);
 }

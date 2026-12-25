@@ -38,8 +38,9 @@ public sealed class PageResult : IResult, IStatusCodeHttpResult, IValueHttpResul
         var options = services.GetRequiredService<IOptions<NorrskenOptions>>().Value;
         var props = JsonSerializer.Serialize(Value, Value.GetType(), services.GetRequiredService<PageJson>().Options);
         var head = services.GetRequiredService<ClientAssets>().HeadTags(_page);
-        var html = await services.GetRequiredService<PageRenderer>()
-            .RenderAsync(_page, props, options.Language, httpContext.RequestAborted);
+        var html = options.Renderers.TryGetValue(Value.GetType(), out var render)
+            ? render(Value, options.Language)
+            : await services.GetRequiredService<PageRenderer>().RenderAsync(_page, props, options.Language, httpContext.RequestAborted);
 
         // React writes the document. Norrsken adds what the browser needs to take over.
         var headStart = html.IndexOf("<head>", StringComparison.Ordinal) + "<head>".Length;

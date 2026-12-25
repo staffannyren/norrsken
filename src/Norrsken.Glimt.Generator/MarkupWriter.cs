@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Norrsken.Glimt.Generator;
 
@@ -37,36 +40,72 @@ internal sealed class MarkupWriter : LineWriter
 {
     private const string Functions = "global::Norrsken.Glimt.Markup";
     private readonly StringBuilder _tsx = new();
-    private readonly Action<string, int> _finished;
-    private int _holes;
+    private readonly List<string> _parameters = [];
+    private readonly Action<(string Tsx, string Parameters, string Server)> _finished;
 
-    public MarkupWriter(int line, string call, Action<string, int> finished) : base(line)
+    public MarkupWriter(int line, string call, Action<(string, string, string)> finished) : base(line)
     {
         _finished = finished;
         Write(call);
     }
 
-    // A dollar sign means an argument in [Emit].
-    public void Text(string text) => _tsx.Append(text.Replace("$", "&#36;"));
-
-    public void Hole(int line, string code, HoleKind kind)
+    /// <summary>Adds to the TSX, and returns what was added.</summary>
+    public string Text(string text)
     {
-        _tsx.Append($"{{${_holes}}}");
-        Write(_holes++ > 0 ? ", " : "");
-        MoveTo(line);
-        Write(kind switch
-        {
-            HoleKind.Event => $"{Functions}.On({code})",
-            HoleKind.Attribute => $"{Functions}.Attribute({Functions}.Show({code}))",
-            _ => $"{Functions}.Show({code})",
-        });
+        // A dollar sign means an argument in [Emit].
+        text = text.Replace("$", "&#36;");
+        _tsx.Append(text);
+        return text;
     }
 
-    public string Finish(int line)
+    /// <summary>
+    /// Adds an argument for the key of an element. SolidJS numbers an element before what is in it, so the key must be
+    /// an argument before the holes. It isn't in the TSX, because SolidJS adds its own.
+    /// </summary>
+    public int Key() => Argument($"{Functions}.Key()", "string key");
+
+    public HoleNode Hole(int line, string code, HoleKind kind)
     {
-        _finished(_tsx.ToString(), _holes);
+        var expression = SyntaxFactory.ParseExpression(code);
+        var constant = expression is LiteralExpressionSyntax { Token.Value: string or char or int } literal
+            ? literal.Token.ValueText
+            : null;
+        MoveTo(line);
+        var index = Argument(
+            kind switch
+            {
+                HoleKind.Event => $"{Functions}.On({code})",
+                HoleKind.Attribute => $"{Functions}.Attribute({Functions}.Show({code}))",
+                _ when constant is null && CanBeConstant(expression) => $"{Functions}.Value({Functions}.Show({code}))",
+                _ => $"{Functions}.Show({code})",
+            },
+            "object? hole");
+        _tsx.Append($"{{${index}}}");
+        return new(index, constant);
+    }
+
+    public string Finish(int line, Node node)
+    {
+        _finished((_tsx.ToString(), string.Join(", ", _parameters), node.View()));
         MoveTo(line);
         Write(")");
         return ToString();
     }
+
+    private int Argument(string code, string parameter)
+    {
+        Write(_parameters.Count > 0 ? ", " : "");
+        Write(code);
+        _parameters.Add(parameter + _parameters.Count);
+        return _parameters.Count - 1;
+    }
+
+    /// <summary>
+    /// SolidJS's compiler works out what it can of an expression, such as a variable that is always "a", and then writes
+    /// other HTML. The server can't know that, so such expressions are hidden from the compiler.
+    /// </summary>
+    private static bool CanBeConstant(ExpressionSyntax expression) =>
+        !expression.DescendantNodesAndSelf().Any(n =>
+            n is InvocationExpressionSyntax or ElementAccessExpressionSyntax
+            || n is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.Text: var name } } && char.IsLower(name[0]));
 }

@@ -4,41 +4,45 @@ namespace Norrsken.Glimt;
 
 /// <summary>State that can be changed. What reads <see cref="Value"/> in a view is updated when it changes.</summary>
 [Import("Signal", "@norrsken/glimt")]
-public abstract class Signal<T>
+public sealed class Signal<T>
 {
+    internal Signal(T value) => Value = value;
+
     /// <summary>The current value.</summary>
-    public abstract T Value { get; set; }
+    public T Value { get; set; }
 }
 
 /// <summary>A value that is computed from signals, and only again when one of them has changed.</summary>
 [Import("Memo", "@norrsken/glimt")]
-public abstract class Memo<T>
+public sealed class Memo<T>
 {
+    internal Memo(T value) => Value = value;
+
     /// <summary>The current value.</summary>
-    public abstract T Value { get; }
+    public T Value { get; }
 }
 
-/// <summary>SolidJS's reactive functions. Meant for <c>using static</c>.</summary>
+/// <summary>SolidJS's reactive functions. Meant for <c>using static</c>. The server renders once, so there nothing reacts.</summary>
 [Ignore]
 public static class Reactive
 {
     /// <summary>Creates state with a first value.</summary>
     [Import("signal", "@norrsken/glimt")]
-    public static Signal<T> Signal<T>(T value) => throw null!;
+    public static Signal<T> Signal<T>(T value) => new(value);
 
     /// <summary>Creates a computed value.</summary>
     [Import("memo", "@norrsken/glimt")]
-    public static Memo<T> Memo<T>(Func<T> compute) => throw null!;
+    public static Memo<T> Memo<T>(Func<T> compute) => new(compute());
 
     /// <summary>Runs in the browser when the view is in place, and again when a signal that it read has changed.</summary>
     [Import("createEffect", "solid-js")]
-    public static void Effect(Action run) => throw null!;
+    public static void Effect(Action run) { }
 
     /// <summary>Runs when the view is removed, or before the surrounding effect runs again.</summary>
     [Import("onCleanup", "solid-js")]
-    public static void OnCleanup(Action cleanup) => throw null!;
+    public static void OnCleanup(Action cleanup) { }
 
     /// <summary>Makes several changes and updates the view once.</summary>
     [Import("batch", "solid-js")]
-    public static void Batch(Action change) => throw null!;
+    public static void Batch(Action change) => change();
 }

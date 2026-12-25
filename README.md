@@ -94,6 +94,11 @@ Bara en del av .NET går att översätta. `ToString("N2")`, `Regex` och `DateTim
 igenom utan varning och fungerar inte. Det som saknas skriver du som JavaScript med `[Emit]`, se
 `samples/Orders.Glimt/Pages/Format.cs`. Editorer förstår ännu inte `.csjsx`.
 
+Med `builder.Services.AddGlimt()` renderas sidorna direkt i .NET i stället för i V8. Det är ett försök. HTML:en måste vara
+exakt den som SolidJS själv skulle göra, och testerna jämför de två. `classList`, `innerHTML` och attribut som `class:aktiv`
+fungerar inte där ännu. Metoder med `[Emit]` behöver även C#-kod som ger samma text. Tidsgränsen `RenderTimeout` gäller
+bara V8.
+
 ## Bra att veta
 
 - I SolidJS sätter du sidans titel med `<Title>` från `@solidjs/meta`, och i Glimt med `<Title>`. I React räcker `<title>`.

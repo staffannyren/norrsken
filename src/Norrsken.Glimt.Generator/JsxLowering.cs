@@ -21,10 +21,10 @@ public sealed class JsxException(string message, int position) : Exception(messa
 /// <param name="className">A name for the class with the methods, unique in the project.</param>
 public sealed class JsxLowering(string source, string className)
 {
-    private static readonly HashSet<string> Void =
+    internal static readonly HashSet<string> Void =
         ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
 
-    private readonly List<(string Tsx, int Holes)> _pieces = [];
+    private readonly List<(string Tsx, string Parameters, string Server)> _pieces = [];
     private int _position;
 
     /// <summary>The C# in the file, with a call in place of each piece of markup.</summary>
@@ -37,9 +37,8 @@ public sealed class JsxLowering(string source, string className)
         output.Append($"[Metano.Annotations.Ignore]\ninternal static class {className}\n{{\n");
         for (var i = 0; i < _pieces.Count; i++)
         {
-            var parameters = string.Join(", ", Enumerable.Range(0, _pieces[i].Holes).Select(n => $"object? hole{n}"));
             output.Append($"    [Metano.Annotations.Emit({SymbolDisplay.FormatLiteral(_pieces[i].Tsx, true)})]\n")
-                .Append($"    public static global::Norrsken.Glimt.View View{i}({parameters}) => throw null!;\n");
+                .Append($"    public static global::Norrsken.Glimt.View View{i}({_pieces[i].Parameters}) =>\n        {_pieces[i].Server};\n");
         }
 
         return output.Append("}\n").ToString();
@@ -49,7 +48,7 @@ public sealed class JsxLowering(string source, string className)
     {
         var index = _pieces.Count;
         _pieces.Add(default);
-        return new(Line, $"global::{className}.View{index}(", (tsx, holes) => _pieces[index] = (tsx, holes));
+        return new(Line, $"global::{className}.View{index}(", piece => _pieces[index] = piece);
     }
 
     /// <summary>Copies C# up to the bracket that closes the current one, and rewrites the markup on the way.</summary>
@@ -127,19 +126,28 @@ public sealed class JsxLowering(string source, string className)
         }
 
         var html = CreateWriter();
-        Element(html);
-        return html.Finish(Line);
+        var element = Element(html, outermost: true);
+        return html.Finish(Line, element);
     }
 
-    private void Element(MarkupWriter html)
+    private Node Element(MarkupWriter html, bool outermost)
     {
         var start = _position;
         _position++;
         var name = Name();
-        if (name.Length > 0)
+        if (name.Length == 0)
         {
-            html.Text("<" + name);
+            SkipSpace();
+            Expect('>');
+            html.Text("<>");
+            var fragment = new FragmentNode();
+            Children(html, name, start, fragment.Children, outermost: true);
+            html.Text("</>");
+            return fragment;
         }
+
+        html.Text("<" + name);
+        var element = new ElementNode(name, outermost ? html.Key() : null);
 
         while (true)
         {
@@ -148,7 +156,7 @@ public sealed class JsxLowering(string source, string className)
             {
                 _position += 2;
                 html.Text(Void.Contains(name) ? " />" : $"></{name}>");
-                return;
+                return element;
             }
 
             if (At(">"))
@@ -166,6 +174,7 @@ public sealed class JsxLowering(string source, string className)
             html.Text(" " + attribute);
             if (!At("="))
             {
+                element.Attributes.Add((attribute, null));
                 continue;
             }
 
@@ -173,27 +182,32 @@ public sealed class JsxLowering(string source, string className)
             html.Text("=");
             if (At("{"))
             {
-                Hole(html, attribute.StartsWith("on") ? HoleKind.Event : HoleKind.Attribute);
+                if (Hole(html, attribute.StartsWith("on") ? HoleKind.Event : HoleKind.Attribute) is { } hole)
+                {
+                    element.Attributes.Add((attribute, hole.Index));
+                }
             }
             else
             {
-                html.Text(Quoted());
+                var value = Quoted();
+                html.Text(value);
+                element.Attributes.Add((attribute, value.Substring(1, value.Length - 2)));
             }
         }
 
         if (Void.Contains(name))
         {
             html.Text(" />");
-            return;
+            return element;
         }
 
-        html.Text(name.Length > 0 ? ">" : "<>");
-
-        Children(html, name, start);
-        html.Text(name.Length > 0 ? $"</{name}>" : "</>");
+        html.Text(">");
+        Children(html, name, start, element.Children, outermost: false);
+        html.Text($"</{name}>");
+        return element;
     }
 
-    private void Children(MarkupWriter html, string name, int start)
+    private void Children(MarkupWriter html, string name, int start, List<Node> nodes, bool outermost)
     {
         while (true)
         {
@@ -203,7 +217,16 @@ public sealed class JsxLowering(string source, string className)
                 _position++;
             }
 
-            html.Text(Collapse(source.Substring(text, _position - text)));
+            var content = html.Text(Collapse(source.Substring(text, _position - text)));
+            if (nodes.LastOrDefault() is TextNode last)
+            {
+                last.Text += content;
+            }
+            else if (content.Length > 0)
+            {
+                nodes.Add(new TextNode(content));
+            }
+
             if (_position == source.Length)
             {
                 _position = start;
@@ -226,29 +249,30 @@ public sealed class JsxLowering(string source, string className)
 
             if (At("{"))
             {
-                Hole(html, HoleKind.Content);
+                if (Hole(html, HoleKind.Content) is { } hole)
+                {
+                    nodes.Add(hole);
+                }
             }
             else if (char.IsUpper(source[_position + 1]))
             {
                 var line = Line;
-                html.Hole(line, ComponentCall(), HoleKind.Content);
+                nodes.Add(html.Hole(line, ComponentCall(), HoleKind.Content));
             }
             else
             {
-                Element(html);
+                // Outside of an element, each element is an outermost one.
+                nodes.Add(Element(html, outermost));
             }
         }
     }
 
-    private void Hole(MarkupWriter html, HoleKind kind)
+    private HoleNode? Hole(MarkupWriter html, HoleKind kind)
     {
         var line = Line;
         var code = Braces();
         // A hole with only a comment in it.
-        if (!SyntaxFactory.ParseExpression(code).IsMissing)
-        {
-            html.Hole(line, code, kind);
-        }
+        return SyntaxFactory.ParseExpression(code).IsMissing ? null : html.Hole(line, code, kind);
     }
 
     private string ComponentCall()
@@ -274,9 +298,10 @@ public sealed class JsxLowering(string source, string className)
                 _position++;
                 var children = CreateWriter();
                 children.Text("<>");
-                Children(children, name, start);
+                var fragment = new FragmentNode();
+                Children(children, name, start, fragment.Children, outermost: true);
                 children.Text("</>");
-                call.Write($"{separator}children: {children.Finish(Line)}");
+                call.Write($"{separator}children: {children.Finish(Line, fragment)}");
                 break;
             }
 

@@ -2,9 +2,20 @@ using Metano.Annotations;
 
 namespace Norrsken.Glimt;
 
-/// <summary>What a component returns. The code runs in the browser and in V8 on the server, never in .NET.</summary>
+/// <summary>What a component returns.</summary>
 [Import("View", "@norrsken/glimt")]
-public abstract class View;
+public sealed class View
+{
+    /// <summary>What SolidJS calls undefined.</summary>
+    internal static readonly View Nothing = new(null);
+
+    internal View(object? content) => Content = content;
+
+    /// <summary>A <see cref="Html"/>, a list of views, or a value to show as text.</summary>
+    internal object? Content { get; }
+
+    internal sealed record Html(string Text);
+}
 
 /// <summary>Something that happened in the browser.</summary>
 [Import("DomEvent", "@norrsken/glimt")]

@@ -5,12 +5,12 @@ namespace Norrsken.Glimt.Tests;
 public class JsxLoweringTests
 {
     [Theory]
-    [InlineData("return <p>Hej</p>;", "return X.View0();", "<p>Hej</p>")]
-    [InlineData("return <br/>;", "return X.View0();", "<br />")]
-    [InlineData("x = <a href=\"/\" title={t}>{n + 1}</a>;", "x = X.View0(Attribute(Show(t)), Show(n + 1));", "<a href=\"/\" title={$0}>{$1}</a>")]
-    [InlineData("x = <b onclick={Save}>{\"}\"}</b>;", "x = X.View0(On(Save), Show(\"}\"));", "<b onclick={$0}>{$1}</b>")]
-    [InlineData("return <><i>$1</i></>;", "return X.View0();", "<><i>&#36;1</i></>")]
-    [InlineData("return <p>{/* later */}</p>;", "return X.View0();", "<p></p>")]
+    [InlineData("return <p>Hej</p>;", "return X.View0(Key());", "<p>Hej</p>")]
+    [InlineData("return <br/>;", "return X.View0(Key());", "<br />")]
+    [InlineData("x = <a href=\"/\" title={t}>{n + 1}</a>;", "x = X.View0(Key(), Attribute(Show(t)), Value(Show(n + 1)));", "<a href=\"/\" title={$1}>{$2}</a>")]
+    [InlineData("x = <b onclick={Save}>{\"}\"}</b>;", "x = X.View0(Key(), On(Save), Show(\"}\"));", "<b onclick={$1}>{$2}</b>")]
+    [InlineData("return <><i>$1</i></>;", "return X.View0(Key());", "<><i>&#36;1</i></>")]
+    [InlineData("return <p>{/* later */}</p>;", "return X.View0(Key());", "<p></p>")]
     public void Splits_markup_into_a_call_and_TSX(string source, string code, string tsx)
     {
         var lowering = new JsxLowering(source, "X");
@@ -22,7 +22,7 @@ public class JsxLoweringTests
     [Fact]
     public void A_component_tag_becomes_a_call_with_named_arguments() =>
         Assert.Equal(
-            "return Component(() => Row(id: 1, text: \"a\", big: true, children: X.View0()));",
+            "return Component(() => Row(id: 1, text: \"a\", big: true, children: X.View0(Key())));",
             Short(new JsxLowering("return <Row id={1} text=\"a\" big><i>b</i></Row>;", "X").Run()));
 
     [Theory]

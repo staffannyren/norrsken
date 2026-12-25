@@ -1,3 +1,4 @@
+extern alias cases;
 extern alias glimt;
 extern alias solid;
 
@@ -12,6 +13,7 @@ public sealed class BrowserFixture : IAsyncLifetime
     private readonly WebApplicationFactory<Program> _react = new();
     private readonly WebApplicationFactory<solid::Program> _solid = new();
     private readonly WebApplicationFactory<glimt::Program> _glimt = new();
+    private readonly WebApplicationFactory<cases::Program> _cases = new();
     private IPlaywright? _playwright;
 
     public IBrowser Browser { get; private set; } = null!;
@@ -24,6 +26,7 @@ public sealed class BrowserFixture : IAsyncLifetime
         Apps["React"] = Start(_react);
         Apps["Solid"] = Start(_solid);
         Apps["Glimt"] = Start(_glimt);
+        Apps["Cases"] = Start(_cases);
 
         // Set CHROMIUM_PATH to use a browser that is already installed.
         var path = Environment.GetEnvironmentVariable("CHROMIUM_PATH");
@@ -47,6 +50,7 @@ public sealed class BrowserFixture : IAsyncLifetime
         await _react.DisposeAsync();
         await _solid.DisposeAsync();
         await _glimt.DisposeAsync();
+        await _cases.DisposeAsync();
     }
 
     private static string Start<T>(WebApplicationFactory<T> app) where T : class

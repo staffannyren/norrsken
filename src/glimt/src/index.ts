@@ -42,6 +42,9 @@ export const memo = <T>(compute: () => T) => new Memo(compute)
 /** C# has only null, but Solid's types want undefined for an attribute that is left out. */
 export const attribute = <T>(value: T) => (value ?? undefined) as NonNullable<T> | undefined
 
+/** Hides from Solid's compiler that a value may be constant, because the server can't know that it is. */
+export const value = <T>(value: T) => value
+
 /** Runs a component once, without subscribing the surrounding view to what it reads. */
 export const component = (render: () => View) => createComponent(render, {})
 

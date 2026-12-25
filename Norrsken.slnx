@@ -11,6 +11,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Browser.Tests/Browser.Tests.csproj" />
+    <Project Path="tests/Glimt.App/Glimt.App.csproj" />
     <Project Path="tests/Norrsken.Glimt.Tests/Norrsken.Glimt.Tests.csproj" />
     <Project Path="tests/Norrsken.Tests/Norrsken.Tests.csproj" />
   </Folder>

@@ -62,6 +62,13 @@ public sealed class GlimtGenerator : IIncrementalGenerator
                     AddEntry(output, file, model.Type, contexts.SelectMany(c => c).FirstOrDefault(c => c.Type == model.Type).TypeInfo);
                 }
             });
+
+        var pages = files.Combine(models.Collect())
+            .Select(static (input, _) => (input.Left.PageClass, Model: input.Right.FirstOrDefault(m => $"Pages/{m.Page}" == input.Left.Name).Type))
+            .Where(static page => page is { PageClass: not null, Model: not null })
+            .Select(static (page, _) => (page.PageClass!, page.Model))
+            .Collect();
+        context.RegisterSourceOutput(pages, static (output, pages) => AddServices(output, pages));
     }
 
     private static void AddEntry(SourceProductionContext output, SourceFile file, string model, string? typeInfo)
@@ -99,6 +106,24 @@ public sealed class GlimtGenerator : IIncrementalGenerator
 
             """);
     }
+
+    /// <summary>Lets the app render its pages in .NET.</summary>
+    private static void AddServices(SourceProductionContext output, ImmutableArray<(string PageClass, string Model)> pages) =>
+        output.AddSource("GlimtServices.g.cs", $$"""
+            #nullable enable
+            namespace Microsoft.Extensions.DependencyInjection;
+
+            internal static class GlimtServices
+            {
+                /// <summary>Renders the pages in .csjsx files in .NET instead of in V8.</summary>
+                public static IServiceCollection AddGlimt(this IServiceCollection services) =>
+                    services.Configure<global::Norrsken.NorrskenOptions>(options =>
+                    {
+            {{string.Join("\n", pages.Select(p => $"            options.RenderWith<global::{p.Model}>((model, language) => global::Norrsken.Glimt.Server.Document(language, () => global::{p.PageClass}.Page(model)));"))}}
+                    });
+            }
+
+            """);
 
     private static DiagnosticDescriptor Error(string id, string title, string message) =>
         new(id, title, message, "Glimt", DiagnosticSeverity.Error, isEnabledByDefault: true);
