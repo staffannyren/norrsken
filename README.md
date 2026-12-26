@@ -117,8 +117,11 @@ I SolidJS heter funktionen `createMenu` och finns i `@norrsken/headless/solid`. 
 | `Tooltip` | `trigger`, `tip` | en kort förklaring |
 | `Tabs` | `list`, `tab(värde)`, `panel(värde)` | flikar |
 | `Disclosure` | `button`, `panel` | att visa och dölja något i sidan |
+| `Sorting` | `header(kolumn)`, `button(kolumn)` | rubriker som sorterar en tabell |
+| `Editable` | `button`, `input` | en text som blir ett fält när man vill ändra den |
 
-I C# börjar delarna med stor bokstav. Alla exempelappar har en sida med alla komponenterna på `/components`.
+I C# börjar delarna med stor bokstav. Alla exempelappar visar komponenterna på `/components`, utom de två sista som finns i
+orderlistan på `/orders`.
 
 Komponenten håller själv reda på om den är öppen och vad som är valt. Vill du äga det skickar du med det:
 
@@ -143,7 +146,52 @@ alternativet som Enter väljer i en combobox. Det som öppnas placerar du bredvi
 }
 ```
 
-Bra att veta:
+### Tabeller
+
+En tabell skriver du som en vanlig `<table>`. `Sorting` håller reda på kolumn och riktning, och du sorterar listan.
+
+```tsx
+const sorting = useSorting({
+  defaultValue: { column: 'placed', isDescending: false },
+  onChange: ({ column, isDescending }) => setOrders(sort(orders, column, isDescending)),
+})
+<th {...sorting.header('placed')}><button {...sorting.button('placed')}>Lagd</button></th>
+```
+
+`Editable` visar en knapp med texten, eller ett fält medan den ändras. Enter sparar, och det gör man även genom att gå vidare
+med Tab eller ett klick. Escape ångrar. Vad som händer med värdet bestämmer du i `onSave`. I exemplet ändras bara sidan, så
+allt är som förut när den laddas om.
+
+```tsx
+const total = useEditable({ value: String(order.total), onSave: text => save({ ...order, total: Number(text) }) })
+<td>
+  {total.isEditing
+    ? <input {...total.input} type="number" min="0" step="0.01" required aria-label="Summa" />
+    : <button {...total.button}>{order.total} kr</button>}
+</td>
+```
+
+```csharp
+// Glimt
+var sorting = Headless.Sorting("placed", onChange: (column, isDescending) =>
+    orders.Value = Sort(orders.Value, column, isDescending));
+var total = Headless.Editable(
+    () => order.Total.Value.ToString(CultureInfo.InvariantCulture),
+    text => order.Total.Value = decimal.Parse(text, CultureInfo.InvariantCulture));
+```
+
+- Fältets egna regler, som `required` och `min`, gäller. Det som inte är giltigt sparas inte, och fältet är kvar tills det är
+  rättat eller ångrat.
+- Ge fältet ett namn med `aria-label`, och skriv något på knappen även när värdet är tomt.
+- Sortera i `onChange`, så ligger raderna still medan man ändrar i dem. Vill du att de flyttar sig direkt sorterar du i
+  stället efter `column` och `isDescending` varje gång listan visas.
+- En rad ska vara samma rad efter att den har ändrats, annars tappar den fokus. Använd `key` i React och `createStore` i
+  SolidJS. I Glimt lägger du det som ändras i en `Signal`, som klassen `Order` i orderlistan.
+- Orderlistan är skriven för mobilen först. CSS:en gör varje rad till ett kort, och `@container (min-width: …)` gör den till en
+  tabell när den får plats. Det är samma HTML, så det är en tabell för skärmläsare i båda fallen.
+- Filter behöver ingen komponent. Det är ett vanligt fält och `filter` eller `Where`.
+
+### Bra att veta
 
 - Rendera alltid elementet som öppnas, även när det är stängt. Webbläsaren döljer det. Innehållet kan du rendera när du vill.
 - Ge inte `<dialog>` någon egen `display`, för då syns den även när den är stängd. Skriv `dialog[open]` i så fall.
@@ -151,7 +199,7 @@ Bra att veta:
 - I React ersätter en egen `onClick` komponentens på samma element. På `item()`, `option()` och `tab()` går det bra, för de har
   inga egna händelser.
 - Värden är text. Använd id:t och slå upp resten.
-- Undermenyer och val av flera värden finns inte än.
+- Undermenyer, val av flera värden och piltangenter mellan cellerna i en tabell finns inte än.
 - Kryssrutor, radioknappar, reglage och dragspel finns redan i HTML, som `<input type="checkbox" role="switch">` och
   `<details name="…">`. De går att ge ett eget utseende med CSS och fungerar i formulär.
 

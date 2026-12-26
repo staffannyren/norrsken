@@ -103,7 +103,7 @@ const startsWith = (/** @type {HTMLElement} */ item, /** @type {string} */ text)
 
 const isShown = (/** @type {Element} */ popover) => popover.matches(':popover-open')
 
-/** Popovers that the page has taken over. */
+/** Popovers that the page has taken over, and fields that have got their value. */
 const known = new WeakSet()
 
 /**
@@ -746,5 +746,106 @@ export function tabs(id, value, { isVertical = false } = {}) {
       'aria-labelledby': `${id}-tab-${escape(own)}`,
       hidden: value.value !== own,
     }),
+  }
+}
+
+// ---- Tables
+
+/**
+ * @template {string} T
+ * @typedef {{ column: T, isDescending: boolean }} Sort
+ */
+
+/**
+ * The columns that a table can be sorted by. The app does the sorting.
+ * @template {string} T
+ * @param {Cell<Sort<T> | null>} sort
+ * @param {(sort: Sort<T>) => void} [onChange] For a framework where the cell itself doesn't tell about changes.
+ */
+export function sorting(sort, onChange) {
+  const isSorted = (/** @type {T} */ column) => sort.value?.column === column
+  return {
+    get column() { return sort.value?.column ?? null },
+    get isDescending() { return sort.value?.isDescending ?? false },
+    /**
+     * @param {T} column
+     * @returns {Attributes}
+     */
+    header: column => ({
+      scope: 'col',
+      'aria-sort': isSorted(column) ? sort.value?.isDescending ? 'descending' : 'ascending' : undefined,
+    }),
+    /**
+     * @param {T} column
+     * @returns {Attributes}
+     */
+    button: column => ({
+      type: 'button',
+      onClick() {
+        const next = { column, isDescending: isSorted(column) && !sort.value?.isDescending }
+        sort.value = next
+        onChange?.(next)
+      },
+    }),
+  }
+}
+
+/** What was edited last, when it was finished with the keyboard. Its button gets the focus. */
+let finished = ''
+
+/**
+ * A text that turns into a field when the user wants to change it, such as in a table.
+ * @param {string} id
+ * @param {Cell<boolean>} isEditing
+ * @param {() => string} value What the field begins with.
+ * @param {(value: string) => void} save
+ */
+export function editable(id, isEditing, value, save) {
+  const finish = (/** @type {HTMLInputElement} */ input) => {
+    if (input.value !== value()) save(input.value)
+    isEditing.value = false
+  }
+  return {
+    edit: () => set(isEditing, true),
+    get isEditing() { return isEditing.value },
+    /** @returns {Attributes} */
+    get button() { return { id: `${id}-button`, type: 'button', onClick: () => set(isEditing, true) } },
+    /** @returns {Attributes} */
+    get input() {
+      return {
+        id,
+        autoComplete: 'off',
+        enterKeyHint: 'done',
+        onKeyDown(event) {
+          // Enter also ends a word in for example Japanese.
+          if ((event.nativeEvent ?? event).isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return
+          // Otherwise they send the form or close the dialog that the field is in.
+          event.preventDefault()
+          const input = event.currentTarget
+          if (event.key === 'Enter' && !input.reportValidity()) return
+          finished = id
+          if (event.key === 'Enter') finish(input)
+          else isEditing.value = false
+        },
+        onBlur({ currentTarget: input }) {
+          // It also comes when the field is removed, and when the user goes to another window.
+          if (finished === id || document.activeElement === input) return
+          if (input.checkValidity()) finish(input)
+        },
+      }
+    },
+    sync() {
+      if (isEditing.value) {
+        const input = /** @type {HTMLInputElement | null} */ (byId(id))
+        if (!input || known.has(input)) return
+        known.add(input)
+        input.value = value()
+        input.focus()
+        input.select?.()
+      } else if (finished === id) {
+        finished = ''
+        byId(`${id}-button`)?.focus()
+      }
+    },
   }
 }

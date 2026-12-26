@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace Browser.Tests;
@@ -163,8 +164,7 @@ public sealed class GlimtTests(BrowserFixture fixture)
     {
         await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps["Glimt"] });
         var (page, problems) = await Open(context, "/orders");
-        var table = page.GetByRole(AriaRole.Table);
-        var expected = await table.InnerHTMLAsync();
+        var expected = await Table();
 
         await page.GetByLabel("Sök kund").FillAsync("nobody");
         await Assertions.Expect(page.GetByRole(AriaRole.Row)).ToHaveCountAsync(1);
@@ -173,8 +173,11 @@ public sealed class GlimtTests(BrowserFixture fixture)
 
         Assert.Contains("15 december 2026", expected);
         Assert.Contains("1250,50", expected);
-        Assert.Equal(expected, await table.InnerHTMLAsync());
+        Assert.Equal(expected, await Table());
         Assert.Empty(problems);
+
+        // New rows have new ids.
+        async Task<string> Table() => Regex.Replace(await page.GetByRole(AriaRole.Table).InnerHTMLAsync(), " id=\"g\\d+", " id=\"");
     }
 
     [Fact]

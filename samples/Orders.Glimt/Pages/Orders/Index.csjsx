@@ -1,14 +1,19 @@
+using System.Globalization;
+
 namespace Orders.Pages;
 
 public static class Index
 {
     public static View Page(OrdersIndex model)
     {
+        var orders = Signal(model.Orders.Select(o => new Order(o)).ToList());
         var filter = Signal("");
         var filterId = UniqueId();
-        var visible = Memo(() => model.Orders
-            .Where(o => o.Customer.Contains(filter.Value, StringComparison.OrdinalIgnoreCase))
+        var visible = Memo(() => orders.Value
+            .Where(o => o.Row.Customer.Contains(filter.Value, StringComparison.OrdinalIgnoreCase))
             .ToList());
+        var sorting = Headless.Sorting("placed", onChange: (column, isDescending) =>
+            orders.Value = Sort(orders.Value, column, isDescending));
 
         return <main>
             <Title>Ordrar</Title>
@@ -17,22 +22,74 @@ public static class Index
             <input id={filterId} value={filter} oninput={e => filter.Value = e.Value} />
             <table>
                 <thead>
-                    <tr><th>Kund</th><th>Lagd</th><th>Status</th><th>Summa</th><th>Notering</th></tr>
+                    <tr>
+                        {For(() => s_columns.Keys, column =>
+                            <th {...sorting.Header(column)}>
+                                <button {...sorting.Button(column)}>{s_columns[column]}</button>
+                            </th>)}
+                        <th scope="col">Notering</th>
+                    </tr>
                 </thead>
                 <tbody>
-                    {For(() => visible.Value, order => <Row order={order} />)}
+                    {For(() => visible.Value, order => <OrderView order={order} />)}
                 </tbody>
             </table>
-            <p>Visar {visible.Value.Count} av {model.Orders.Count}</p>
+            <p role="status">
+                Visar {visible.Value.Count} av {orders.Value.Count}. Sorterat på {s_columns[sorting.Column!]},{" "}
+                {sorting.IsDescending ? "fallande" : "stigande"}.
+            </p>
         </main>;
     }
 
-    static View Row(OrderRow order) =>
-        <tr>
-            <td>{order.Customer}</td>
-            <td>{order.Placed.ToString("d MMMM yyyy")}</td>
-            <td>{order.Status == OrderStatus.New ? "Ny" : "Skickad"}</td>
-            <td>{order.Total.ToString("F2")} kr</td>
-            <td>{order.Note}</td>
+    static View OrderView(Order order)
+    {
+        var total = Headless.Editable(
+            () => order.Total.Value.ToString(CultureInfo.InvariantCulture),
+            text => order.Total.Value = decimal.Parse(text, CultureInfo.InvariantCulture));
+        var note = Headless.Editable(() => order.Note.Value, text => order.Note.Value = text.Trim());
+
+        return <tr>
+            <th scope="row">{order.Row.Customer}</th>
+            <td>{order.Row.Placed.ToString("d MMMM yyyy")}</td>
+            <td>{order.Row.Status == OrderStatus.New ? "Ny" : "Skickad"}</td>
+            <td class="total">
+                {total.IsEditing
+                    ? <input {...total.Input} type="number" inputmode="decimal" min="0" step="0.01" required aria-label="Summa" />
+                    : <button {...total.Button}>{order.Total.Value.ToString("F2")} kr</button>}
+            </td>
+            <td class="note">
+                {note.IsEditing
+                    ? <input {...note.Input} aria-label="Notering" />
+                    : <button {...note.Button}>{order.Note.Value == "" ? "Lägg till notering" : order.Note.Value}</button>}
+            </td>
         </tr>;
+    }
+
+    static List<Order> Sort(List<Order> orders, string column, bool isDescending)
+    {
+        var sorted = column switch
+        {
+            "customer" => orders.OrderBy(o => o.Row.Customer),
+            "placed" => orders.OrderBy(o => o.Row.Placed),
+            "status" => orders.OrderBy(o => o.Row.Status),
+            _ => orders.OrderBy(o => o.Total.Value),
+        };
+        return isDescending ? sorted.Reverse().ToList() : sorted.ToList();
+    }
+
+    static readonly Dictionary<string, string> s_columns = new()
+    {
+        ["customer"] = "Kund",
+        ["placed"] = "Lagd",
+        ["status"] = "Status",
+        ["total"] = "Summa",
+    };
+}
+
+/// <summary>An order, and what the user can change in it.</summary>
+class Order(OrderRow row)
+{
+    public OrderRow Row { get; } = row;
+    public Signal<decimal> Total { get; } = Signal(row.Total);
+    public Signal<string> Note { get; } = Signal(row.Note ?? "");
 }

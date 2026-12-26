@@ -111,3 +111,12 @@ export const createTabs = <T extends string>(
   const { value, defaultValue } = options as ValueOptions<T>
   return create(core.tabs<T>(createUniqueId(), createCell<T>(value, options.onChange, defaultValue as T), options))
 }
+
+/** The columns that a table can be sorted by. Sort the list in `onChange`, or by what is in `column`. */
+export const createSorting = <T extends string>(options: ValueOptions<core.Sort<T>, core.Sort<T> | null> = {}) =>
+  create(core.sorting(createCell<core.Sort<T> | null>(
+    options.value, options.onChange as (value: core.Sort<T> | null) => void, options.defaultValue ?? null)))
+
+/** A text that turns into a field when the user wants to change it. */
+export const createEditable = ({ value, onSave }: { value: Accessor<string>; onSave: (value: string) => void }) =>
+  create(core.editable(createUniqueId(), createCell<boolean>(undefined, undefined, false), value, onSave))

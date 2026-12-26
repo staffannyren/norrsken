@@ -54,6 +54,6 @@ public sealed class HydrationTests(BrowserFixture fixture)
         await page.GotoAsync("/orders");
 
         await Assertions.Expect(page).ToHaveTitleAsync("Ordrar");
-        await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "Norrlands Trä" })).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Rowheader, new() { Name = "Norrlands Trä" })).ToBeVisibleAsync();
     }
 }

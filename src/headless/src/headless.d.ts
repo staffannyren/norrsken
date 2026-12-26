@@ -164,3 +164,47 @@ export declare function tabs<T extends string>(id: string, value: Cell<T>, { isV
      */
     panel: (own: T) => Attributes;
 };
+export type Sort<T extends string> = {
+    column: T;
+    isDescending: boolean;
+};
+/**
+ * @template {string} T
+ * @typedef {{ column: T, isDescending: boolean }} Sort
+ */
+/**
+ * The columns that a table can be sorted by. The app does the sorting.
+ * @template {string} T
+ * @param {Cell<Sort<T> | null>} sort
+ * @param {(sort: Sort<T>) => void} [onChange] For a framework where the cell itself doesn't tell about changes.
+ */
+export declare function sorting<T extends string>(sort: Cell<Sort<T> | null>, onChange?: (sort: Sort<T>) => void): {
+    readonly column: T | null;
+    readonly isDescending: boolean;
+    /**
+     * @param {T} column
+     * @returns {Attributes}
+     */
+    header: (column: T) => Attributes;
+    /**
+     * @param {T} column
+     * @returns {Attributes}
+     */
+    button: (column: T) => Attributes;
+};
+/**
+ * A text that turns into a field when the user wants to change it, such as in a table.
+ * @param {string} id
+ * @param {Cell<boolean>} isEditing
+ * @param {() => string} value What the field begins with.
+ * @param {(value: string) => void} save
+ */
+export declare function editable(id: string, isEditing: Cell<boolean>, value: () => string, save: (value: string) => void): {
+    edit: () => void;
+    readonly isEditing: boolean;
+    /** @returns {Attributes} */
+    readonly button: Attributes;
+    /** @returns {Attributes} */
+    readonly input: Attributes;
+    sync(): void;
+};

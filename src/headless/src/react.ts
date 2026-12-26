@@ -114,3 +114,23 @@ export function useTabs<T extends string>(
   const { value, defaultValue } = options as ValueOptions<T>
   return core.tabs(useId(), useCell<T>(value, options.onChange, (value ?? defaultValue)!), options)
 }
+
+/** The columns that a table can be sorted by. Sort the list in `onChange`, or by what is in `column`. */
+export function useSorting<T extends string>(
+  options: ValueOptions<core.Sort<T>, core.Sort<T> | null> = {},
+): Parts<ReturnType<typeof core.sorting<T>>> {
+  return core.sorting(
+    useCell<core.Sort<T> | null>(
+      options.value, options.onChange as (value: core.Sort<T> | null) => void, options.defaultValue ?? null),
+  ) as Parts<ReturnType<typeof core.sorting<T>>>
+}
+
+/** A text that turns into a field when the user wants to change it. */
+export function useEditable(
+  { value, onSave }: { value: string; onSave: (value: string) => void },
+): Parts<ReturnType<typeof core.editable>> {
+  const isEditing = useCell<boolean>(undefined, undefined, false)
+  const editable = core.editable(useId(), isEditing, () => value, onSave)
+  useEffect(() => editable.sync(), [isEditing.value])
+  return editable
+}

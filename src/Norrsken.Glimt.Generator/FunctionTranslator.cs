@@ -755,6 +755,8 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
                 var values = target.TypeArguments[0].GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue)
                     .Select(f => Convert.ToInt64(f.ConstantValue, CultureInfo.InvariantCulture)).OrderBy(v => v);
                 return $"[{string.Join(", ", values)}]";
+            case "Parse" when target.DeclaringSyntaxReferences.Length == 0 && Parse(call) is { } parsed:
+                return $"net.required({parsed})";
             case "TryGetValue" or "TryParse" when target.Parameters.Last().RefKind == RefKind.Out && target.DeclaringSyntaxReferences.Length == 0:
                 return Try(call);
         }
@@ -845,19 +847,27 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
                 + $"{result.Write($"{map}.get({value}) ?? {otherwise}")}, {map}.has({value}))";
         }
 
-        var type = call.TargetMethod.ContainingType;
-        var parse = type.SpecialType switch
+        return Parse(call) is { } parsed
+            ? $"({value} = {parsed}, {result.Write($"{value} ?? {translator.Default(call.TargetMethod.ContainingType, call.Syntax.GetLocation())}")}, {value} !== null)"
+            : Unsupported(call);
+    }
+
+    /// <summary>Reads a number that is written as text. It is null when the text isn't a number.</summary>
+    private string? Parse(IInvocationOperation call)
+    {
+        var (function, limits) = call.TargetMethod.ContainingType.SpecialType switch
         {
-            SpecialType.System_Int32 => "net.parseInteger({0}, -2147483648, 2147483647)",
-            SpecialType.System_Int64 => "net.parseInteger({0}, -9223372036854775808n, 9223372036854775807n)",
-            SpecialType.System_Decimal => "net.parseDecimal({0})",
-            SpecialType.System_Double => "net.parseDouble({0})",
-            _ => null,
+            SpecialType.System_Int32 => ("parseInteger", ", -2147483648, 2147483647"),
+            SpecialType.System_Int64 => ("parseInteger", ", -9223372036854775808n, 9223372036854775807n"),
+            SpecialType.System_Decimal => ("parseDecimal", ""),
+            SpecialType.System_Double => ("parseDouble", ""),
+            _ => (null, ""),
         };
-        return parse is null || call.Arguments.Length != 2 || call.Arguments[0].Parameter!.Type.SpecialType != SpecialType.System_String
-            ? Unsupported(call)
-            : $"({value} = {parse.Replace("{0}", Expression(call.Arguments[0].Value))}, "
-                + $"{result.Write($"{value} ?? {translator.Default(type, call.Syntax.GetLocation())}")}, {value} !== null)";
+        var inputs = call.Arguments.Where(a => a.Parameter!.RefKind != RefKind.Out).OrderBy(a => a.Parameter!.Ordinal).ToList();
+        return function is null || inputs[0].Parameter!.Type.SpecialType != SpecialType.System_String
+            || inputs.Skip(1).Any(i => i.Parameter!.Type.Name != "IFormatProvider")
+                ? null
+                : $"net.{function}({Expression(inputs[0].Value)}{limits}{(inputs.Count > 1 ? Culture(inputs[1].Value) : "")})";
     }
 
     /// <summary>Sum, Min, Max and Average, which have an overload for each type of number.</summary>
@@ -1045,7 +1055,13 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
             return Unsupported(use, "A format that isn't a constant");
         }
 
-        var culture = "";
+        var text = MaybeText(value, type, use, format?.ConstantValue.Value as string, Culture(provider));
+        return type.IsNullable() ? $"({text} ?? \"\")" : text;
+    }
+
+    /// <summary>The last argument to what reads or writes text in a culture. It is empty for the current one.</summary>
+    private string Culture(IOperation? provider)
+    {
         while (provider is IConversionOperation conversion)
         {
             provider = conversion.Operand;
@@ -1053,16 +1069,16 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
 
         if (provider is IPropertyReferenceOperation { Property: { Name: "InvariantCulture", ContainingType.Name: "CultureInfo" } })
         {
-            culture = ", net.invariant";
+            return ", net.invariant";
         }
-        else if (provider is not (null or IPropertyReferenceOperation { Property: { Name: "CurrentCulture", ContainingType.Name: "CultureInfo" } }
+
+        if (provider is not (null or IPropertyReferenceOperation { Property: { Name: "CurrentCulture", ContainingType.Name: "CultureInfo" } }
             or { ConstantValue: { HasValue: true, Value: null } }))
         {
             Error(provider, "A page can only use the current culture or CultureInfo.InvariantCulture.");
         }
 
-        var text = MaybeText(value, type, use, format?.ConstantValue.Value as string, culture);
-        return type.IsNullable() ? $"({text} ?? \"\")" : text;
+        return "";
     }
 
     /// <summary>Text to put together with other text, where null is nothing.</summary>

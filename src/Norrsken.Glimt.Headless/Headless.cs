@@ -68,4 +68,24 @@ public static class Headless
     [JavaScript("headless.mount(headless.dialog($.uniqueId(), isOpen ?? $.signal(false), { isAlert }), $.effect, $.onCleanup)")]
     public static Dialog Dialog(Signal<bool>? isOpen = null, bool isAlert = false) =>
         new(UniqueId(), isOpen ?? Signal(false), isAlert);
+
+    /// <summary>The columns that a table can be sorted by. The page does the sorting.</summary>
+    /// <param name="column">The column that it is sorted by from the start.</param>
+    /// <param name="isDescending">Whether it begins with the largest.</param>
+    /// <param name="onChange">
+    /// Runs with the column, and whether it begins with the largest, when the user chooses another order. It isn't needed
+    /// if the page sorts by what is in <see cref="Sorting.Column"/>.
+    /// </param>
+    [JavaScript("""
+        headless.sorting(
+            $.signal(column === null ? null : { column, isDescending }), sort => onChange?.(sort.column, sort.isDescending))
+        """)]
+    public static Sorting Sorting(string? column = null, bool isDescending = false, Action<string, bool>? onChange = null) =>
+        new(column, isDescending);
+
+    /// <summary>A text that turns into a field when the user wants to change it, such as in a table.</summary>
+    /// <param name="value">What the field begins with.</param>
+    /// <param name="onSave">Runs with what is in the field, when the user has changed it.</param>
+    [JavaScript("headless.mount(headless.editable($.uniqueId(), $.signal(false), value, onSave), $.effect, $.onCleanup)")]
+    public static Editable Editable(Func<string> value, Action<string> onSave) => new(UniqueId());
 }

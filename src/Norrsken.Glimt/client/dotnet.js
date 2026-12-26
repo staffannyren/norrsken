@@ -169,30 +169,30 @@ export function round(x, decimals = 0, mode = 0) {
 const spaces = /^[\t-\r ]+|[\t-\r ]+$/g
 
 /** Reads a whole number that someone has written, or gives null. */
-export function parseInteger(text, low, high) {
-  const number = text?.replace(spaces, '').replace(culture.minus, '-')
+export function parseInteger(text, low, high, c = culture) {
+  const number = text?.replace(spaces, '').replace(c.minus, '-')
   if (number == null || !/^[+-]?\d+$/.test(number)) return null
   const value = BigInt(number.replace('+', ''))
   return value < low || value > high ? null : typeof low === 'bigint' ? value : Number(value)
 }
 
-export function parseDecimal(text) {
-  const number = parseNumber(text)
+export function parseDecimal(text, c = culture) {
+  const number = parseNumber(text, c)
   return number === null ? null : decimal(number)
 }
 
-export const parseDouble = text => {
-  const number = parseNumber(text, true)
+export function parseDouble(text, c = culture) {
+  const number = parseNumber(text, c, true)
   return number === null ? null : Number(number)
 }
 
-function parseNumber(text, exponent) {
+function parseNumber(text, c, exponent) {
   if (text == null) return null
   let number = text.replace(spaces, '')
   // A minus sign and a space can be written in more than one way.
-  number = number.replace(culture.minus, '-').replace('\u2212', '-').replaceAll(culture.n.group, '')
-  if (/\s/.test(culture.n.group)) number = number.replaceAll(/[ \u00a0\u202f]/g, '')
-  number = number.replace(culture.point, '.')
+  number = number.replace(c.minus, '-').replace('\u2212', '-').replaceAll(c.n.group, '')
+  if (/\s/.test(c.n.group)) number = number.replaceAll(/[ \u00a0\u202f]/g, '')
+  number = number.replace(c.point, '.')
   return (exponent ? /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i : /^[+-]?(\d+\.?\d*|\.\d+)$/).test(number) ? number.replace('+', '') : null
 }
 

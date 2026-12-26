@@ -8,15 +8,17 @@ public sealed class HeadlessTests(BrowserFixture fixture)
 {
     public static TheoryData<string> Apps => ["React", "Solid", "Glimt"];
 
-    [Fact]
-    public async Task The_servers_write_the_same_attributes()
+    [Theory]
+    [InlineData("components")]
+    [InlineData("orders")]
+    public async Task The_servers_write_the_same_attributes(string path)
     {
         await using var context = await fixture.Browser.NewContextAsync();
         var page = await context.NewPageAsync();
         var pages = new Dictionary<string, string>();
         foreach (var app in Apps)
         {
-            var html = await (await context.APIRequest.GetAsync($"{fixture.Apps[app]}components")).TextAsync();
+            var html = await (await context.APIRequest.GetAsync($"{fixture.Apps[app]}{path}")).TextAsync();
             // Every id is replaced by its number on the page, since each framework makes its own.
             pages[app] = await page.EvaluateAsync<string>("""
                 html => {
@@ -33,7 +35,7 @@ public sealed class HeadlessTests(BrowserFixture fixture)
                 """, html);
         }
 
-        Assert.Contains("aria-haspopup=\"menu\"", pages["React"]);
+        Assert.Contains(path == "orders" ? "aria-sort=\"ascending\"" : "aria-haspopup=\"menu\"", pages["React"]);
         Assert.Equal(pages["React"], pages["Solid"]);
         Assert.Equal(pages["React"], pages["Glimt"]);
         // Everything that a part refers to is on the page.
@@ -363,60 +365,5 @@ public sealed class HeadlessTests(BrowserFixture fixture)
         await Expect(visit.Button("Mer")).ToHaveAttributeAsync("aria-expanded", "false");
     }
 
-    private async Task<Visit> Open(string app, Func<IRoute, Task>? scripts = null)
-    {
-        var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps[app] });
-        var page = await context.NewPageAsync();
-        context.SetDefaultTimeout(5000);
-        var visit = new Visit(context, page);
-        page.PageError += (_, error) => visit.Problems.Add(error);
-        page.Console += (_, message) =>
-        {
-            if (message.Type is "error" or "warning" && !message.Location.EndsWith("/favicon.ico:0:0"))
-            {
-                visit.Problems.Add(message.Text);
-            }
-        };
-        if (scripts is not null)
-        {
-            await page.RouteAsync("**/*.js", scripts);
-            await page.GotoAsync("/components", new() { WaitUntil = WaitUntilState.Commit });
-            return visit;
-        }
-
-        await page.GotoAsync("/components");
-        // React takes over the page in steps.
-        await page.WaitForFunctionAsync(
-            "isReact => !isReact || Object.keys(document.querySelector('main')).some(k => k.startsWith('__reactProps'))", app == "React");
-        return visit;
-    }
-
-    private sealed class Visit(IBrowserContext context, IPage page) : IAsyncDisposable
-    {
-        public IPage Page => page;
-
-        public List<string> Problems { get; } = [];
-
-        public ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
-
-        public ILocator Item(string name) => page.GetByRole(AriaRole.Menuitem, new() { Name = name });
-
-        public ILocator Option(string name) => page.GetByRole(AriaRole.Option, new() { Name = name });
-
-        public async Task Press(params string[] keys)
-        {
-            foreach (var key in keys)
-            {
-                await page.Keyboard.PressAsync(key);
-                // The browser tells the page a moment later that it has closed something. Nobody presses keys that fast.
-                await page.EvaluateAsync("() => new Promise(done => setTimeout(done))");
-            }
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await context.DisposeAsync();
-            Assert.Empty(Problems);
-        }
-    }
+    private Task<Visit> Open(string app, Func<IRoute, Task>? scripts = null) => Visit.Open(fixture, app, "/components", scripts);
 }

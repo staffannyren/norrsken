@@ -311,3 +311,55 @@ public sealed class Tabs
 
     private string PanelId(string value) => $"{_id}-panel-{Uri.EscapeDataString(value)}";
 }
+
+/// <summary>The columns that a table can be sorted by.</summary>
+public sealed class Sorting
+{
+    internal Sorting(string? column, bool isDescending) => (Column, IsDescending) = (column, isDescending);
+
+    /// <summary>The column that it is sorted by, or null.</summary>
+    [JavaScript("self.column")]
+    public string? Column { get; }
+
+    /// <summary>Whether it begins with the largest.</summary>
+    [JavaScript("self.isDescending")]
+    public bool IsDescending { get; }
+
+    /// <summary>For the <c>th</c> of a column.</summary>
+    [JavaScript("self.header(column)")]
+    public Attributes Header(string column) => new()
+    {
+        ["scope"] = "col",
+        ["aria-sort"] = Column != column ? null : IsDescending ? "descending" : "ascending",
+    };
+
+    /// <summary>For the button in the <c>th</c>.</summary>
+    [JavaScript("self.button(column)")]
+    public Attributes Button(string column) => new() { ["type"] = "button" };
+}
+
+/// <summary>A text that turns into a field when the user wants to change it.</summary>
+public sealed class Editable
+{
+    private readonly string _id;
+
+    internal Editable(string id) => _id = id;
+
+    /// <summary>Whether to show the field instead of the button.</summary>
+    [JavaScript("self.isEditing")]
+    public bool IsEditing => false;
+
+    /// <summary>For the button with the text.</summary>
+    [JavaScript("self.button")]
+    public Attributes Button => new() { ["id"] = $"{_id}-button", ["type"] = "button" };
+
+    /// <summary>For the field. It has to have a name for screen readers, such as with <c>aria-label</c>.</summary>
+    [JavaScript("self.input")]
+    public Attributes Input => new() { ["id"] = _id, ["autocomplete"] = "off", ["enterkeyhint"] = "done" };
+
+    /// <summary>Shows the field, as when the user clicks on the button.</summary>
+    [JavaScript("self.edit()")]
+    public void Edit()
+    {
+    }
+}

@@ -121,10 +121,6 @@ internal static class Library
         ["Char.ToLowerInvariant"] = "net.lower($0)",
 
         // Numbers.
-        ["Int32.Parse(String)"] = "net.required(net.parseInteger($0, -2147483648, 2147483647))",
-        ["Int64.Parse(String)"] = "net.required(net.parseInteger($0, -9223372036854775808n, 9223372036854775807n))",
-        ["Double.Parse(String)"] = "net.required(net.parseDouble($0))",
-        ["Decimal.Parse(String)"] = "net.required(net.parseDecimal($0))",
         ["Double.IsNaN"] = "Number.isNaN($0)",
         ["Double.IsFinite"] = "Number.isFinite($0)",
         ["Math.Abs(Int32)"] = "Math.abs($0)",
