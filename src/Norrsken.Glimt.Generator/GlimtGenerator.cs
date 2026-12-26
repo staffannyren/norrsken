@@ -143,11 +143,10 @@ public sealed class GlimtGenerator : IIncrementalGenerator
     /// <param name="Markup">The class that the C# calls in place of markup.</param>
     /// <param name="Pieces">The pieces of markup, by the methods in that class.</param>
     /// <param name="PageClass">The class with the same name as the file, if it has a Page method.</param>
-    /// <param name="Error">What is wrong with the markup.</param>
-    /// <param name="ErrorSpan">Where it is wrong.</param>
+    /// <param name="Errors">What is wrong with the markup, and where.</param>
     private sealed record SourceFile(
         string Path, string Name, string Id, string? Code, string? Markup, ImmutableArray<KeyValuePair<string, Piece>> Pieces,
-        string? PageClass, string? Error, LinePositionSpan ErrorSpan)
+        string? PageClass, ImmutableArray<(string Message, LinePositionSpan Span)> Errors)
     {
         public static SourceFile Read(AdditionalText file, string projectDirectory, CancellationToken cancellation)
         {
@@ -155,25 +154,23 @@ public sealed class GlimtGenerator : IIncrementalGenerator
             var name = file.Path.StartsWith(projectDirectory) ? file.Path.Substring(projectDirectory.Length) : file.Path;
             name = System.IO.Path.ChangeExtension(name, null).Replace('\\', '/').TrimStart('/');
             var id = new string([.. name.Select(c => char.IsLetterOrDigit(c) ? c : '_')]);
-            try
+            var lowering = new JsxLowering(source.ToString(), $"{id}_Markup");
+            var code = lowering.Run().ToString();
+            if (lowering.Errors.Count > 0)
             {
-                var lowering = new JsxLowering(source.ToString(), $"{id}_Markup");
-                var code = lowering.Run();
-                var root = CSharpSyntaxTree.ParseText(code, cancellationToken: cancellation).GetCompilationUnitRoot(cancellation);
-                return new(
-                    file.Path, name, id,
-                    $"#nullable enable\n#line 1 \"{file.Path}\"\n{code}",
-                    $"#nullable enable\n{lowering.MarkupClass()}",
-                    [.. lowering.Pieces()],
-                    root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
-                        .OfType<ClassDeclarationSyntax>().Where(c => IsPage(c, name)).Select(FullName).FirstOrDefault(),
-                    null, default);
+                return new(file.Path, name, id, null, null, [], null,
+                    [.. lowering.Errors.Select(e => (e.Message, source.Lines.GetLinePositionSpan(e.Span)))]);
             }
-            catch (JsxException e)
-            {
-                var span = source.Lines.GetLinePositionSpan(new TextSpan(e.Position, 0));
-                return new(file.Path, name, id, null, null, [], null, e.Message, span);
-            }
+
+            var root = CSharpSyntaxTree.ParseText(code, cancellationToken: cancellation).GetCompilationUnitRoot(cancellation);
+            return new(
+                file.Path, name, id,
+                $"#nullable enable\n#line 1 \"{file.Path}\"\n{code}",
+                $"#nullable enable\n{lowering.MarkupClass()}",
+                [.. lowering.Pieces()],
+                root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+                    .OfType<ClassDeclarationSyntax>().Where(c => IsPage(c, name)).Select(FullName).FirstOrDefault(),
+                []);
         }
 
         public Location Start => Location.Create(Path, default, default);
@@ -185,9 +182,10 @@ public sealed class GlimtGenerator : IIncrementalGenerator
                 output.AddSource($"{Id}.g.cs", SourceText.From(Code, Encoding.UTF8));
                 output.AddSource($"{Id}.Markup.g.cs", SourceText.From(Markup!, Encoding.UTF8));
             }
-            else
+
+            foreach (var (message, span) in Errors)
             {
-                output.ReportDiagnostic(Diagnostic.Create(InvalidMarkup, Location.Create(Path, default, ErrorSpan), Error));
+                output.ReportDiagnostic(Diagnostic.Create(InvalidMarkup, Location.Create(Path, default, span), message));
             }
         }
 

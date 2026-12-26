@@ -30,7 +30,7 @@ public class ColorTests
 
         Assert.Equal(tags, string.Concat(colored.Select(t => t.Text)));
         // The translator agrees, and makes a call of each piece.
-        Assert.Equal(tags.Length > 0, new JsxLowering(line + "}}", "X").Run() != line + "}}");
+        Assert.Equal(tags.Length > 0, new JsxLowering(line + "}}", "X").Run().ToString() != line + "}}");
     }
 
     [Fact]

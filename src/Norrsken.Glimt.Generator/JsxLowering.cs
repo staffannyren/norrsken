@@ -2,32 +2,55 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Norrsken.Glimt.Generator;
 
-public sealed class JsxException(string message, int position) : Exception(message)
-{
-    public int Position { get; } = position;
-}
+/// <summary>Something that is wrong with the markup, and where.</summary>
+internal sealed record JsxError(string Message, TextSpan Span);
 
 /// <summary>
 /// Turns C# with markup into C#. Each piece of markup becomes a call with a template and a lambda for each hole. Lines stay
 /// the same, so that errors point at the right line in the original file.
+/// <para>
+/// Something that is wrong or isn't written yet is an error, and the rest is read as if it was right. An editor needs that,
+/// and a build can show all errors at once.
+/// </para>
 /// </summary>
 /// <param name="source">The contents of a .csjsx file.</param>
 /// <param name="className">A name for the class with the methods, unique in the project.</param>
-public sealed class JsxLowering(string source, string className)
+/// <param name="keepsEmptyHoles">
+/// Whether a hole with nothing in it is in the C# too. An editor needs a place to ask about when someone is about to write there.
+/// </param>
+internal sealed class JsxLowering(string source, string className, bool keepsEmptyHoles = false)
 {
+    /// <summary>What an empty hole is in the C#.</summary>
+    private const string Nothing = " default!";
+
     internal static readonly HashSet<string> Void =
         ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
 
+    /// <summary>What comes after a sign when the name of the tag is what is missing.</summary>
+    private static readonly Regex s_attribute = new(@"\G\s+(\{|[\w:-]+=[^=>])");
+
     private readonly List<Piece> _pieces = [];
+    private readonly List<JsxPart> _parts = [];
+    private readonly List<JsxError> _errors = [];
+
+    /// <summary>The elements around the current position.</summary>
+    private readonly Stack<JsxPart> _open = new();
     private int _position;
 
+    public IReadOnlyList<JsxError> Errors => _errors;
+
+    /// <summary>The parts of the file that aren't C# outside markup. One that is in another comes after it.</summary>
+    public IReadOnlyList<JsxPart> Parts => _parts;
+
     /// <summary>The C# in the file, with a call in place of each piece of markup.</summary>
-    public string Run() => Code(end: null);
+    public MappedText Run() => Code(end: null);
 
     /// <summary>The class with a method for each piece of markup.</summary>
     public string MarkupClass()
@@ -54,16 +77,23 @@ public sealed class JsxLowering(string source, string className)
     }
 
     /// <summary>Copies C# up to the bracket that closes the current one, and rewrites the markup on the way.</summary>
-    private string Code(char? end)
+    private MappedText Code(char? end)
     {
-        var output = new StringBuilder();
+        // Even where there is no code, something can be written.
+        var output = new MappedText().Copy(source, _position, 0);
         var depth = 0;
         while (_position < source.Length)
         {
             var c = source[_position];
             if (c == end && depth == 0)
             {
-                return output.ToString();
+                return output;
+            }
+
+            if (end is not null && c == '<' && (IsClosingTag || source[LastBefore(_position)] == '.'))
+            {
+                // Neither can be in C#, so the end is what is missing.
+                break;
             }
 
             if (c is '"' or '\'' or '$' or '@')
@@ -77,11 +107,11 @@ public sealed class JsxLowering(string source, string className)
             }
             else if (At("/*"))
             {
-                Copy(output, Find("*/") + 2 - _position);
+                Copy(output, Math.Min(Find("*/") + 2, source.Length) - _position);
             }
-            else if (c == '<' && StartsMarkup(output))
+            else if (c == '<' && StartsMarkup)
             {
-                output.Append(Markup());
+                output.Add(Markup()).Copy(source, _position, 0);
             }
             else
             {
@@ -90,39 +120,60 @@ public sealed class JsxLowering(string source, string className)
             }
         }
 
-        return end is null ? output.ToString() : throw Error($"'{end}' is missing.");
+        if (end is not null)
+        {
+            Error($"'{end}' is missing.");
+        }
+
+        return output;
     }
+
+    private bool IsClosingTag => At("</") && _position + 2 < source.Length && char.IsLetter(source[_position + 2]);
 
     /// <summary>
     /// A less-than sign and a type argument list always follow a name, a value or a closing bracket. Markup never does.
     /// </summary>
-    private bool StartsMarkup(StringBuilder before)
+    private bool StartsMarkup
     {
-        var next = _position + 1 < source.Length ? source[_position + 1] : ' ';
-        if (!char.IsLetter(next) && next != '>')
+        get
         {
-            return false;
-        }
+            var next = _position + 1 < source.Length ? source[_position + 1] : '\n';
+            // Where the code ends after the sign, a tag is about to be written. A pattern such as "< 5" goes on.
+            if (!char.IsLetter(next) && next is not ('>' or ')' or '}' or ']' or ';' or ',' or '\r' or '\n') && !s_attribute.IsMatch(source, _position + 1))
+            {
+                return false;
+            }
 
-        var text = before.ToString().TrimEnd();
-        if (text.Length == 0)
+            var last = LastBefore(_position);
+            if (last < 0 || !char.IsLetterOrDigit(source[last]) && source[last] is not ('_' or ')' or ']' or '"' or '\'' or '>')
+                || Ends("=>"))
+            {
+                return true;
+            }
+
+            return Ends("return") && (last == 5 || !char.IsLetterOrDigit(source[last - 6]));
+
+            bool Ends(string text) =>
+                last + 1 >= text.Length && string.CompareOrdinal(source, last + 1 - text.Length, text, 0, text.Length) == 0;
+        }
+    }
+
+    /// <summary>Where the last sign before a place is, or -1.</summary>
+    private int LastBefore(int position)
+    {
+        do
         {
-            return true;
+            position--;
         }
+        while (position >= 0 && char.IsWhiteSpace(source[position]));
 
-        var last = text[text.Length - 1];
-        if (!char.IsLetterOrDigit(last) && last is not ('_' or ')' or ']' or '"' or '\'' or '>') || text.EndsWith("=>"))
-        {
-            return true;
-        }
-
-        return text.EndsWith("return") && (text.Length == 6 || !char.IsLetterOrDigit(text[text.Length - 7]));
+        return position;
     }
 
     /// <summary>One element, component or fragment, as a C# expression.</summary>
-    private string Markup()
+    private MappedText Markup()
     {
-        if (char.IsUpper(source[_position + 1]))
+        if (IsComponent)
         {
             return ComponentCall();
         }
@@ -132,18 +183,48 @@ public sealed class JsxLowering(string source, string className)
         return html.Finish(Line, element);
     }
 
+    private bool IsComponent => _position + 1 < source.Length && char.IsUpper(source[_position + 1]);
+
+    /// <summary>Reads the start of a tag, up to the attributes.</summary>
+    private JsxPart Tag()
+    {
+        var start = _position++;
+        var tag = new JsxPart(JsxPartKind.Tag, start, Name()) { End = _position };
+        _parts.Add(tag);
+        return tag;
+    }
+
+    /// <summary>Whether a tag ends here though its end isn't written, because nothing in a tag can start like this.</summary>
+    private bool IsUnfinished(JsxPart tag)
+    {
+        if (_position < source.Length && source[_position] is not ('<' or ')' or '}' or ']' or ';' or ','))
+        {
+            return false;
+        }
+
+        Error($"<{tag.Name}> is missing '>'.", tag);
+        return true;
+    }
+
     private Node Element(MarkupWriter html)
     {
-        var start = _position;
-        _position++;
-        var name = Name();
+        var tag = Tag();
+        var name = tag.Name;
+        if (At(">") && name.Length == 0)
+        {
+            var fragment = new FragmentNode();
+            tag.End = ++_position;
+            Children(html, tag, fragment.Children);
+            return fragment;
+        }
+
         if (name.Length == 0)
         {
-            SkipSpace();
-            Expect('>');
-            var fragment = new FragmentNode();
-            Children(html, name, start, fragment.Children);
-            return fragment;
+            Error("Expected the name of an element.");
+            if (!s_attribute.IsMatch(source, _position))
+            {
+                return new FragmentNode();
+            }
         }
 
         var element = new ElementNode(name);
@@ -151,16 +232,22 @@ public sealed class JsxLowering(string source, string className)
         while (true)
         {
             SkipSpace();
+            tag.End = _position;
             if (At("/>"))
             {
-                _position += 2;
+                tag.End = _position += 2;
                 return element;
             }
 
             if (At(">"))
             {
-                _position++;
+                tag.End = ++_position;
                 break;
+            }
+
+            if (IsUnfinished(tag))
+            {
+                return element;
             }
 
             if (At("{"))
@@ -173,13 +260,15 @@ public sealed class JsxLowering(string source, string className)
             var attribute = Name();
             if (attribute.Length == 0)
             {
-                throw Error($"Expected an attribute or '>' in <{name}>.");
+                Error($"Expected an attribute or '>' in <{name}>.");
+                SkipUnknown();
+                continue;
             }
 
+            tag.Attributes.Add(attribute);
             if (ElementNode.Problem(attribute) is { } problem)
             {
-                _position = at;
-                throw Error(problem);
+                Error(problem, at, attribute.Length);
             }
 
             if (attribute.StartsWith("class:"))
@@ -187,12 +276,13 @@ public sealed class JsxLowering(string source, string className)
                 SkipSpace();
                 if (!At("={"))
                 {
-                    throw Error($"Expected a condition, as in {attribute}={{true}}.");
+                    Error($"Expected a condition, as in {attribute}={{true}}.", at, attribute.Length);
+                    continue;
                 }
 
                 _position++;
                 var line = Line;
-                element.Classes.Add((attribute.Substring("class:".Length), html.Hole(line, Braces())));
+                element.Classes.Add((attribute.Substring("class:".Length), html.Hole(line, Value())));
                 continue;
             }
 
@@ -208,12 +298,11 @@ public sealed class JsxLowering(string source, string className)
                 if (At("{"))
                 {
                     var line = Line;
-                    element.Class = html.Hole(line, Braces());
+                    element.Class = html.Hole(line, Value());
                 }
                 else
                 {
-                    var quoted = Quoted();
-                    element.Class = quoted.Substring(1, quoted.Length - 2);
+                    element.Class = Quoted();
                 }
 
                 continue;
@@ -229,13 +318,12 @@ public sealed class JsxLowering(string source, string className)
             if (At("{"))
             {
                 var line = Line;
-                var code = Braces();
+                var code = Value();
                 element.Attributes.Add((attribute, attribute.StartsWith("on") ? html.Event(line, code) : html.Hole(line, code)));
             }
             else
             {
-                var value = Quoted();
-                element.Attributes.Add((attribute, value.Substring(1, value.Length - 2)));
+                element.Attributes.Add((attribute, Quoted()));
             }
         }
 
@@ -244,11 +332,10 @@ public sealed class JsxLowering(string source, string className)
             return element;
         }
 
-        Children(html, name, start, element.Children);
+        Children(html, tag, element.Children);
         if (element.ContentProblem() is { } wrong)
         {
-            _position = start;
-            throw Error(wrong);
+            Error(wrong, tag);
         }
 
         return element;
@@ -260,17 +347,30 @@ public sealed class JsxLowering(string source, string className)
         var at = _position;
         var line = Line;
         var code = Braces();
-        var dots = code.IndexOf("...", StringComparison.Ordinal);
-        if (dots < 0 || code.Substring(0, dots).Trim().Length > 0)
+        var text = code.ToString();
+        var dots = text.IndexOf("...", StringComparison.Ordinal);
+        if (dots < 0 || text.Substring(0, dots).Trim().Length > 0)
         {
-            _position = at;
-            throw Error($"Expected an attribute, as in name={{value}}, or {{...attributes}} in <{name}>.");
+            Error($"Expected an attribute, as in name={{value}}, or {{...attributes}} in <{name}>.", at, _position - at);
+            return html.Spread(line, code.Add(IsEmpty(text) ? Nothing : ""));
         }
 
-        return html.Spread(line, code.Remove(dots, 3));
+        // Without the dots, on the same lines.
+        code = new MappedText().Add(text.Substring(0, dots)).Add(code.Slice(TextSpan.FromBounds(dots + 3, text.Length)));
+        return html.Spread(line, IsEmpty(code.ToString()) ? Missing(code, at) : code);
     }
 
-    private void Children(MarkupWriter html, string name, int start, List<Node> nodes)
+    private void Children(MarkupWriter html, JsxPart tag, List<Node> nodes)
+    {
+        var content = new JsxPart(JsxPartKind.Content, _position, tag.Name);
+        _parts.Add(content);
+        _open.Push(tag);
+        Nodes(html, tag, nodes);
+        _open.Pop();
+        content.End = tag.Closing?.Start ?? _position;
+    }
+
+    private void Nodes(MarkupWriter html, JsxPart tag, List<Node> nodes)
     {
         while (true)
         {
@@ -292,21 +392,13 @@ public sealed class JsxLowering(string source, string className)
 
             if (_position == source.Length)
             {
-                _position = start;
-                throw Error($"<{name}> is never closed.");
+                Error($"<{tag.Name}> is never closed.", tag);
+                return;
             }
 
             if (At("</"))
             {
-                _position += 2;
-                var closing = Name();
-                if (closing != name)
-                {
-                    throw Error($"Expected </{name}> but found </{closing}>.");
-                }
-
-                SkipSpace();
-                Expect('>');
+                Closing(tag);
                 return;
             }
 
@@ -315,12 +407,16 @@ public sealed class JsxLowering(string source, string className)
                 var line = Line;
                 var code = Braces();
                 // A hole can have only a comment in it.
-                if (!SyntaxFactory.ParseExpression(code).IsMissing)
+                if (!IsEmpty(code.ToString()))
                 {
                     nodes.Add(new HoleNode(html.Content(line, code)));
                 }
+                else if (keepsEmptyHoles)
+                {
+                    html.Hole(line, code.Add(Nothing));
+                }
             }
-            else if (char.IsUpper(source[_position + 1]))
+            else if (IsComponent)
             {
                 var line = Line;
                 nodes.Add(new HoleNode(html.Hole(line, ComponentCall())));
@@ -336,75 +432,146 @@ public sealed class JsxLowering(string source, string className)
         }
     }
 
-    private string ComponentCall()
+    /// <summary>Reads the closing tag of an element, unless it belongs to another element around it.</summary>
+    private void Closing(JsxPart tag)
     {
         var start = _position;
-        _position++;
+        _position += 2;
         var name = Name();
+        if (name != tag.Name && _open.Any(t => t.Name == name))
+        {
+            _position = start;
+            Error($"<{tag.Name}> is never closed.", tag);
+            return;
+        }
+
+        tag.Closing = new JsxPart(JsxPartKind.ClosingTag, start, name) { Opening = tag, End = _position };
+        _parts.Add(tag.Closing);
+        if (name != tag.Name)
+        {
+            Error($"Expected </{tag.Name}> but found </{name}>.", tag.Closing);
+        }
+
+        SkipSpace();
+        if (At(">"))
+        {
+            tag.Closing.End = ++_position;
+        }
+        else if (name == tag.Name)
+        {
+            Error($"</{name}> is missing '>'.", tag.Closing);
+        }
+    }
+
+    private MappedText ComponentCall()
+    {
         var call = new LineWriter(Line);
-        call.Write($"global::Norrsken.Glimt.Markup.Component(() => {name}(");
+        var tag = Tag();
+        var name = tag.Name;
+        call.Write(new MappedText().Add("global::Norrsken.Glimt.Markup.Component(() => ").Copy(source, tag.NameSpan.Start, name.Length).Add("("));
         var separator = "";
         while (true)
         {
             SkipSpace();
+            tag.End = _position;
             if (At("/>"))
             {
-                _position += 2;
+                tag.End = _position += 2;
                 break;
             }
 
             call.MoveTo(Line);
             if (At(">"))
             {
-                _position++;
+                tag.End = ++_position;
                 var children = CreateWriter();
                 var fragment = new FragmentNode();
-                Children(children, name, start, fragment.Children);
-                call.Write($"{separator}children: {children.Finish(Line, fragment)}");
+                Children(children, tag, fragment.Children);
+                call.Write(new MappedText().Add($"{separator}children: ").Add(children.Finish(Line, fragment)));
                 break;
             }
 
+            if (IsUnfinished(tag))
+            {
+                break;
+            }
+
+            var at = _position;
             var argument = Name();
             if (argument.Length == 0)
             {
-                throw Error($"Expected an argument or '>' in <{name}>.");
+                Error($"Expected an argument or '>' in <{name}>.");
+                SkipUnknown();
+                continue;
             }
 
-            var value = "true";
-            if (At("="))
+            tag.Attributes.Add(argument);
+            var value = new MappedText();
+            if (!At("="))
+            {
+                value.Add("true");
+            }
+            else
             {
                 _position++;
-                value = At("{") ? Braces() : SymbolDisplay.FormatLiteral(Quoted().Trim('"', '\''), true);
+                value.Add(At("{") ? Value() : new MappedText().Add(SymbolDisplay.FormatLiteral(Quoted(), true)));
             }
 
-            call.Write($"{separator}{argument}: {value}");
+            call.Write(new MappedText().Add(separator).Copy(source, at, argument.Length).Add(": ").Add(value));
             separator = ", ";
         }
 
         call.MoveTo(Line);
         call.Write("))");
-        return call.ToString();
+        return call.Output;
     }
 
-    private string Braces()
+    /// <summary>The C# between two braces.</summary>
+    private MappedText Braces()
     {
-        Expect('{');
+        var hole = new JsxPart(JsxPartKind.Hole, ++_position);
+        _parts.Add(hole);
         var code = Code('}');
-        Expect('}');
+        hole.End = _position;
+        if (At("}"))
+        {
+            _position++;
+        }
+
         return code;
     }
 
+    /// <summary>The C# between two braces, which has to be there.</summary>
+    private MappedText Value()
+    {
+        var at = _position;
+        var code = Braces();
+        return IsEmpty(code.ToString()) ? Missing(code, at) : code;
+    }
+
+    private MappedText Missing(MappedText code, int start)
+    {
+        Error("Expected a value between the braces.", start, _position - start);
+        return code.Add(Nothing);
+    }
+
+    private static bool IsEmpty(string code) => string.IsNullOrWhiteSpace(code) || SyntaxFactory.ParseExpression(code).IsMissing;
+
+    /// <summary>What is between two quotes.</summary>
     private string Quoted()
     {
         var quote = _position < source.Length ? source[_position] : ' ';
         if (quote is not ('"' or '\''))
         {
-            throw Error("Expected a quoted value or '{'.");
+            Error("Expected a quoted value or '{'.");
+            return "";
         }
 
-        var start = _position++;
-        _position = Find(quote.ToString()) + 1;
-        return source.Substring(start, _position - start);
+        var start = ++_position;
+        var end = Find(quote.ToString());
+        _parts.Add(new(JsxPartKind.Text, start) { End = end });
+        _position = Math.Min(end + 1, source.Length);
+        return source.Substring(start, end - start);
     }
 
     private string Name()
@@ -445,20 +612,16 @@ public sealed class JsxLowering(string source, string className)
 
     private bool At(string text) => string.CompareOrdinal(source, _position, text, 0, text.Length) == 0;
 
+    /// <summary>Where a text comes next. When it doesn't, it is an error, and as if it came at the end.</summary>
     private int Find(string text)
     {
         var found = source.IndexOf(text, _position, StringComparison.Ordinal);
-        return found >= 0 ? found : throw Error($"'{text}' is missing.");
-    }
-
-    private void Expect(char c)
-    {
-        if (!At(c.ToString()))
+        if (found < 0)
         {
-            throw Error($"Expected '{c}'.");
+            Error($"{text} is missing.");
         }
 
-        _position++;
+        return found < 0 ? source.Length : found;
     }
 
     private void SkipSpace()
@@ -469,11 +632,34 @@ public sealed class JsxLowering(string source, string className)
         }
     }
 
-    private void Copy(StringBuilder output, int length)
+    /// <summary>Goes on to where something in a tag can start.</summary>
+    private void SkipUnknown()
     {
-        output.Append(source, _position, length);
+        if (At("={"))
+        {
+            // Only the name is missing.
+            _position++;
+            Braces();
+            return;
+        }
+
+        do
+        {
+            _position++;
+        }
+        while (_position < source.Length && !char.IsLetterOrDigit(source[_position]) && !char.IsWhiteSpace(source[_position])
+            && source[_position] is not ('{' or '/' or '>' or '<' or ')' or '}' or ']' or ';' or ','));
+    }
+
+    private void Copy(MappedText output, int length)
+    {
+        output.Copy(source, _position, length);
         _position += length;
     }
 
-    private JsxException Error(string message) => new(message, Math.Min(_position, source.Length));
+    private void Error(string message) => Error(message, _position, 0);
+
+    private void Error(string message, JsxPart part) => Error(message, part.Start, part.NameSpan.End - part.Start);
+
+    private void Error(string message, int start, int length) => _errors.Add(new(message, new(start, length)));
 }
