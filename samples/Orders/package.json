@@ -8,6 +8,7 @@
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@norrsken/headless": "*",
     "@norrsken/react": "*",
     "date-fns": "^4.4.0",
     "react": "^19.3.1",

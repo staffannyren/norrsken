@@ -2,6 +2,7 @@
   "private": true,
   "workspaces": [
     "src/core",
+    "src/headless",
     "src/react",
     "src/solid",
     "samples/Orders",

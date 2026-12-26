@@ -1,0 +1,43 @@
+{
+  "name": "csjsx",
+  "displayName": "C# JSX",
+  "description": "Colors for .csjsx files, which are C# with markup.",
+  "version": "0.0.0",
+  "publisher": "norrsken",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/staffannyren/norrsken.git",
+    "directory": "src/csjsx"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "csjsx",
+        "aliases": ["C# JSX"],
+        "extensions": [".csjsx"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "csjsx",
+        "scopeName": "source.cs.jsx",
+        "path": "./csjsx.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.tag.csjsx": "jsx-tags",
+          "meta.embedded.expression.csjsx": "csjsx"
+        },
+        "tokenTypes": {
+          "meta.interpolation": "other"
+        },
+        "unbalancedBracketScopes": ["meta.text.csjsx"]
+      }
+    ]
+  }
+}

@@ -8,6 +8,7 @@ public class JsxLoweringTests
     [InlineData("return <p>Hej</p>;", "return Create(X.View0());")]
     [InlineData("x = <a href=\"/\" title={t}>{n + 1}</a>;", "x = Create(X.View0(), () => Show(t), () => Show(n + 1));")]
     [InlineData("x = <b onclick={Save}>{\"}\"}</b>;", "x = Create(X.View0(), () => On(Save), () => Show(\"}\"));")]
+    [InlineData("x = <b {...a} id=\"c\">{d}</b>;", "x = Create(X.View0(), () => Spread(a), () => Show(d));")]
     [InlineData("return <p>{/* later */}</p>;", "return Create(X.View0());")]
     [InlineData("x = <p>{a ? 1 : 2}</p>;", "x = Create(X.View0(), () => Show(a ? 1 : 2));")]
     [InlineData("x = <p>{a ? <b/> : c}</p>;", "x = Create(X.View0(), () => When(() => a  , () => Show(Create(X.View1()) ) , () => Show(c)));")]
@@ -20,6 +21,8 @@ public class JsxLoweringTests
     [InlineData("<b title={a}>x{b}</b>", @"$.template(""<b>x<!--$--><!--/--></b>"", [[[0],""attribute"",0,""title""], [[0,1],""hole"",1]], true)",
         "output.Html('<b'); output.Attribute('title', holes[0]()); output.Html('>x'); output.Hole(holes[1], true); output.Html('</b>');")]
     [InlineData("<p>{a}</p>", @"$.template(""<p></p>"", [[[0],""content"",0]], true)", "output.Html('<p>'); output.Hole(holes[0], false); output.Html('</p>');")]
+    [InlineData("<b {...a} c>d</b>", @"$.template(""<b c>d</b>"", [[[0],""spread"",0]], true)",
+        "output.Html('<b'); output.Spread(holes[0]()); output.Html(' c>d</b>');")]
     [InlineData("<path d=\"M\"/>", @"$.template(""<path d=\""M\""></path>"", [], true, true)", "output.Html('<path d=\\\"M\\\"></path>');")]
     public void Writes_a_template_for_the_browser_and_the_server(string markup, string browser, string server)
     {
@@ -61,6 +64,7 @@ public class JsxLoweringTests
     [InlineData("<p classList={x}/>", "Use class or class:name={condition} instead of classList.")]
     [InlineData("<p textContent={x}/>", "Write the content between the tags instead of in textContent.")]
     [InlineData("<p class:big/>", "Expected a condition, as in class:big={true}.")]
+    [InlineData("<p {x}/>", "Expected an attribute, as in name={value}, or {...attributes} in <p>.")]
     [InlineData("<table><tr/></table>", "Put <tr> in <tbody>.")]
     [InlineData("<textarea>a{x}</textarea>", "<textarea> can only have a text or a single value in it. Use {$\"...\"} to put them together.")]
     [InlineData("<p innerHTML={x}>y</p>", "<p> can't have both innerHTML and content.")]

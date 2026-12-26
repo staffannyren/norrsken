@@ -24,9 +24,11 @@ class Computation {
   /** What surrounds comes first, since it may remove what is in it. */
   order = created++
 
-  constructor(compute, isEffect) {
+  /** @param isLate Whether it waits until the page has been updated. */
+  constructor(compute, isEffect, isLate = false) {
     this.compute = compute
     this.isEffect = isEffect
+    this.isLate = isLate
   }
 
   mark(state) {
@@ -102,8 +104,9 @@ function flush() {
   try {
     for (let rounds = 0; queue.length > 0; rounds++) {
       if (rounds > 1000) throw new Error('An effect keeps changing a signal that it reads itself.')
-      const effects = queue.sort((a, b) => a.order - b.order)
-      queue = []
+      const late = queue.every(e => e.isLate)
+      const effects = queue.filter(e => e.isLate === late).sort((a, b) => a.order - b.order)
+      queue = queue.filter(e => e.isLate !== late)
       for (const effect of effects) {
         if (effect.disposed) continue
         try {
@@ -168,9 +171,9 @@ export function bind(run) {
   if (effect.sources.size > 0 || effect.owned.length > 0 || effect.cleanups.length > 0) owner?.owned.push(effect)
 }
 
-/** Runs when the page is in place, and again when a signal that it read has changed. */
+/** Runs when the page is in place, and again when a signal that it read has changed and the page shows it. */
 export function effect(run) {
-  const effect = new Computation(run, true)
+  const effect = new Computation(run, true, true)
   owner?.owned.push(effect)
   queue.push(effect)
   if (batches === 0) flush()
@@ -314,6 +317,8 @@ function apply(node, kind, hole, name, holes, hydrating) {
       const handler = holes[hole]()
       return node.addEventListener(name, event => batch(() => handler(event)))
     }
+    case 'spread':
+      return spread(node, holes[hole], hydrating)
     case 'attribute':
       return attribute(holes[hole], value => value == null ? node.removeAttribute(name) : node.setAttribute(name, value))
     case 'flag':
@@ -332,6 +337,32 @@ function apply(node, kind, hole, name, holes, hydrating) {
       return attribute(holes[hole], value => (node.innerHTML = value ?? ''))
   }
 }
+
+/** Gives an element the attributes and event handlers in an object. The names are as in React. */
+function spread(node, hole, hydrating) {
+  let before = {}
+  let first = hydrating
+  const handlers = {}
+  bind(() => {
+    const now = hole() ?? {}
+    for (const name of new Set([...Object.keys(before), ...Object.keys(now)])) {
+      const value = now[name]
+      if (name.startsWith('on')) {
+        if (!(name in handlers)) node.addEventListener(name.slice(2).toLowerCase(), event => batch(() => handlers[name]?.(event)))
+        handlers[name] = value
+      } else if (first) {
+        if (name === 'value') fields.push(node)
+      } else if (value === before[name]) continue
+      else if (name === 'value') node.value = value ?? ''
+      else if (value == null || value === false) node.removeAttribute(attributeName(name))
+      else node.setAttribute(attributeName(name), value === true ? '' : value)
+    }
+    before = now
+    first = false
+  })
+}
+
+const attributeName = name => name === 'htmlFor' ? 'for' : name
 
 /** Shows what a hole gives, and shows it again when that changes. */
 function fill(region, hole, hydrating) {

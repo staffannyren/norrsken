@@ -5,9 +5,11 @@ extern alias solid;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Playwright;
 
+[assembly: AssemblyFixture(typeof(Browser.Tests.BrowserFixture))]
+
 namespace Browser.Tests;
 
-/// <summary>Runs the sample apps on real ports, and a browser to visit them with.</summary>
+/// <summary>Runs the sample apps on real ports, and a browser to visit them with. All tests share them.</summary>
 public sealed class BrowserFixture : IAsyncLifetime
 {
     private readonly WebApplicationFactory<Program> _react = new();

@@ -76,6 +76,144 @@ Sidan ändras i webbläsaren när du sparar.
 
 Utan `npm run dev` används det senaste bygget.
 
+### Färger i editorn
+
+Mappen `src/csjsx` färgar `.csjsx`-filer, både C#-koden och markupen.
+
+- **VS Code:** kör `npx @vscode/vsce package --skip-license` i `src/csjsx` och sedan `code --install-extension csjsx-0.0.0.vsix`.
+- **Visual Studio:** kopiera `csjsx.tmLanguage.json` till `%userprofile%\.vs\Extensions\csjsx\Syntaxes`. Skapa mapparna om de
+  saknas, och öppna filen på nytt.
+
+Det är bara färger. Förslag, felmarkeringar och att hoppa till en definition fungerar inte i `.csjsx` än, så felen ser du när
+`dotnet watch` eller `dotnet build` kör.
+
+## Headless komponenter
+
+Biblioteket Headless har det svåra i vanliga komponenter: tangentbord, fokus och det som skärmläsare behöver. Du skriver
+markupen och CSS:en själv. Det är samma bibliotek i React, SolidJS och C#, och i Glimt skriver servern HTML:en utan JavaScript.
+
+Varje komponent är ett objekt med attribut och händelser för sina delar, som du sprider ut på egna element.
+
+```tsx
+// React
+import { useMenu } from '@norrsken/headless/react'
+
+const menu = useMenu()
+<button {...menu.button}>Mer</button>
+<div {...menu.list}>
+  <button {...menu.item()} onClick={copy}>Kopiera</button>
+  <button {...menu.item()} onClick={print}>Skriv ut</button>
+</div>
+```
+
+```csharp
+// Glimt
+var menu = Headless.Menu();
+<button {...menu.Button}>Mer</button>
+<div {...menu.List}>
+    <button {...menu.Item()} onclick={Copy}>Kopiera</button>
+    <button {...menu.Item()} onclick={Print}>Skriv ut</button>
+</div>
+```
+
+I SolidJS heter funktionen `createMenu` och finns i `@norrsken/headless/solid`. Resten är likadant.
+
+| Komponent | Delar | För |
+| --- | --- | --- |
+| `Menu` | `button`, `list`, `item()` | en knapp med saker att göra |
+| `Listbox` | `label`, `button`, `list`, `option(värde)` | att välja ett värde i en lista, som `<select>` |
+| `Combobox` | `label`, `input`, `button`, `list`, `option(värde)` | att söka bland värden. Visa de som passar med `query` |
+| `Dialog` | `openButton`, `element`, `title`, `description`, `closeButton` | en dialog, eller en fråga med `isAlert` |
+| `Popover` | `button`, `panel` | något som öppnas bredvid en knapp |
+| `Tooltip` | `trigger`, `tip` | en kort förklaring |
+| `Tabs` | `list`, `tab(värde)`, `panel(värde)` | flikar |
+| `Disclosure` | `button`, `panel` | att visa och dölja något i sidan |
+| `Sorting` | `header(kolumn)`, `button(kolumn)` | rubriker som sorterar en tabell |
+| `Editable` | `button`, `input` | en text som blir ett fält när man vill ändra den |
+
+I C# börjar delarna med stor bokstav. Alla exempelappar visar komponenterna på `/components`, utom de två sista som finns i
+orderlistan på `/orders`.
+
+Komponenten håller själv reda på om den är öppen och vad som är valt. Vill du äga det skickar du med det:
+
+| | Öppen | Valt värde |
+| --- | --- | --- |
+| React | `useDialog({ isOpen, onOpenChange })` | `useListbox({ value, onChange })` |
+| SolidJS | `createDialog({ isOpen, onOpenChange })` | `createListbox({ value, onChange })` |
+| Glimt | `Headless.Dialog(isOpen)`, en `Signal<bool>` | `Headless.Listbox(value)`, en `Signal<string?>` |
+
+I SolidJS är `isOpen` och `value` funktioner, som `createSignal` ger. Med `open()`, `close()` och `isOpen` styr du komponenten
+från annan kod.
+
+CSS:en utgår från attributen, till exempel `[role='menuitem']:focus`, `[aria-selected='true']` och `[data-active]` för
+alternativet som Enter väljer i en combobox. Det som öppnas placerar du bredvid sin knapp så här:
+
+```css
+[popover] {
+  inset: auto;
+  margin: 4px 0;
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-block;
+}
+```
+
+### Tabeller
+
+En tabell skriver du som en vanlig `<table>`. `Sorting` håller reda på kolumn och riktning, och du sorterar listan.
+
+```tsx
+const sorting = useSorting({
+  defaultValue: { column: 'placed', isDescending: false },
+  onChange: ({ column, isDescending }) => setOrders(sort(orders, column, isDescending)),
+})
+<th {...sorting.header('placed')}><button {...sorting.button('placed')}>Lagd</button></th>
+```
+
+`Editable` visar en knapp med texten, eller ett fält medan den ändras. Enter sparar, och det gör man även genom att gå vidare
+med Tab eller ett klick. Escape ångrar. Vad som händer med värdet bestämmer du i `onSave`. I exemplet ändras bara sidan, så
+allt är som förut när den laddas om.
+
+```tsx
+const total = useEditable({ value: String(order.total), onSave: text => save({ ...order, total: Number(text) }) })
+<td>
+  {total.isEditing
+    ? <input {...total.input} type="number" min="0" step="0.01" required aria-label="Summa" />
+    : <button {...total.button}>{order.total} kr</button>}
+</td>
+```
+
+```csharp
+// Glimt
+var sorting = Headless.Sorting("placed", onChange: (column, isDescending) =>
+    orders.Value = Sort(orders.Value, column, isDescending));
+var total = Headless.Editable(
+    () => order.Total.Value.ToString(CultureInfo.InvariantCulture),
+    text => order.Total.Value = decimal.Parse(text, CultureInfo.InvariantCulture));
+```
+
+- Fältets egna regler, som `required` och `min`, gäller. Det som inte är giltigt sparas inte, och fältet är kvar tills det är
+  rättat eller ångrat.
+- Ge fältet ett namn med `aria-label`, och skriv något på knappen även när värdet är tomt.
+- Sortera i `onChange`, så ligger raderna still medan man ändrar i dem. Vill du att de flyttar sig direkt sorterar du i
+  stället efter `column` och `isDescending` varje gång listan visas.
+- En rad ska vara samma rad efter att den har ändrats, annars tappar den fokus. Använd `key` i React och `createStore` i
+  SolidJS. I Glimt lägger du det som ändras i en `Signal`, som klassen `Order` i orderlistan.
+- Orderlistan är skriven för mobilen först. CSS:en gör varje rad till ett kort, och `@container (min-width: …)` gör den till en
+  tabell när den får plats. Det är samma HTML, så det är en tabell för skärmläsare i båda fallen.
+- Filter behöver ingen komponent. Det är ett vanligt fält och `filter` eller `Where`.
+
+### Bra att veta
+
+- Rendera alltid elementet som öppnas, även när det är stängt. Webbläsaren döljer det. Innehållet kan du rendera när du vill.
+- Ge inte `<dialog>` någon egen `display`, för då syns den även när den är stängd. Skriv `dialog[open]` i så fall.
+- Ge inte delarna något eget `id`, för de hittar varandra genom sina id.
+- I React ersätter en egen `onClick` komponentens på samma element. På `item()`, `option()` och `tab()` går det bra, för de har
+  inga egna händelser.
+- Värden är text. Använd id:t och slå upp resten.
+- Undermenyer, val av flera värden och piltangenter mellan cellerna i en tabell finns inte än.
+- Kryssrutor, radioknappar, reglage och dragspel finns redan i HTML, som `<input type="checkbox" role="switch">` och
+  `<details name="…">`. De går att ge ett eget utseende med CSS och fungerar i formulär.
+
 ## Tester
 
 ```sh
@@ -94,6 +232,8 @@ gången. Sätt `CHROMIUM_PATH` om du vill använda en webbläsare som redan är 
 - `src/react` och `src/solid` är npm-paketen `@norrsken/react` och `@norrsken/solid`. En app väljer ett av dem,
   eller Glimt.
 - `src/Norrsken.Glimt` och `src/Norrsken.Glimt.Generator` är tillsammans Glimt. Koden för webbläsaren ligger i mappen `client`.
+- `src/csjsx` ger färger åt `.csjsx`-filer i VS Code och Visual Studio.
+- `src/headless` är npm-paketet `@norrsken/headless`, och `src/Norrsken.Glimt.Headless` är detsamma för Glimt.
 - `src/core` är det som npm-paketen har gemensamt: Vite-tillägget och det lilla som V8 saknar.
 
 ### React och SolidJS
@@ -138,13 +278,29 @@ Annat stoppar bygget med ett fel på raden där det står, till exempel `HttpCli
 Hämta data i endpointen. Behöver du något som bara finns i JavaScript märker du en statisk metod med
 `[JavaScript("navigator.language")]`. Servern kör då metodens C#, som ska ge samma svar.
 
+Ett bibliotek kan ha en egen JavaScript-fil, som `[JavaScript]` då kan använda. Märk biblioteket med
+`[assembly: JavaScriptModule("namn")]` och bädda in filen som `namn.js`.
+
 Klick som görs innan sidan är redo sparas av ett litet skript i sidans `<head>` och körs sedan. Om en Content Security
 Policy stoppar skript i sidan går de klicken förlorade, men sidan fungerar.
 
-Komponenter från npm fungerar inte i Glimt. Använd React eller SolidJS för sidor som behöver dem. Editorer förstår ännu inte
-`.csjsx`.
+Komponenter från npm fungerar inte i Glimt. Använd React eller SolidJS för sidor som behöver dem.
+
+Färgerna i editorn finns i `src/csjsx/csjsx.tmLanguage.json`. De lägger till markup i de färgregler för C# som editorn redan har.
+Vad som är markup bestäms även i `JsxLowering.cs`, så ändra de två tillsammans. Ett test jämför dem.
 
 Klasser som bara gäller ibland skriver du som `class:active={villkor}`.
+
+### Headless
+
+Allt som komponenterna gör står i en enda fil, `src/headless/src/headless.js`. React och SolidJS har var sitt tunt lager
+ovanpå, och Glimt skickar samma fil till webbläsaren. I C# finns bara de attribut som servern skriver. Ett test jämför HTML:en
+från alla tre, så ändra `headless.js` och `Components.cs` tillsammans. `headless.d.ts` skapas av
+`npm run typecheck -w src/headless`.
+
+Så mycket som möjligt överlåts åt webbläsaren. Det som öppnas är en `popover` eller en `<dialog>`, så det hamnar överst, stängs med
+Escape och ger tillbaka fokus utan att biblioteket behöver portaler eller fokusfällor. Webbläsare som saknar `position-area`
+får läget uträknat i JavaScript.
 
 ## Bra att veta
 

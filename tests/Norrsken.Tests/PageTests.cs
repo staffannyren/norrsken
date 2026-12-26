@@ -34,7 +34,7 @@ public sealed partial class PageTests(WebApplicationFactory<Program> factory) : 
         Assert.Equal("text/html; charset=utf-8", response.Content.Headers.ContentType?.ToString());
         Assert.StartsWith("<!doctype html><html lang=\"sv\"><head><meta charset=\"utf-8\">", html);
         Assert.Matches("<title>Ordrar</title>.*</head>", html);
-        Assert.Contains("<td>Åkessons Bageri</td><td>1 december 2026</td><td>Skickad</td>", html);
+        Assert.Contains("<th scope=\"row\">Åkessons Bageri</th><td>1 december 2026</td><td>Skickad</td>", html);
     }
 
     [Fact]

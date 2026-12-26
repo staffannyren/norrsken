@@ -107,6 +107,8 @@ public sealed class GlimtGenerator : IIncrementalGenerator
         // A component's CSS comes along with the component.
         var style = string.Concat(translator.Files.Where(f => f.EndsWith(".csjsx")).Reverse()
             .SelectMany(f => styles.Where(s => s.Path == Path.ChangeExtension(f, ".css"))).Select(s => s.Text.TrimEnd() + "\n"));
+        var modules = string.Concat(translator.Modules.Select(m =>
+            $", ({Literal(m.Key)}, typeof({m.Value.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}).Assembly)"));
         output.AddSource($"{file.Id}.Page.g.cs", $$"""
             #nullable enable
             [assembly: global::Norrsken.DotNetPage(typeof(global::{{modelName}}), typeof(global::Norrsken.Glimt.Pages.{{file.Id}}))]
@@ -114,7 +116,7 @@ public sealed class GlimtGenerator : IIncrementalGenerator
             namespace Norrsken.Glimt.Pages;
 
             internal sealed class {{file.Id}}() : global::Norrsken.Glimt.GlimtPage<global::{{modelName}}>(
-                {{Literal(name)}}, usesDotNet: {{(Regex.IsMatch(script, @"\bnet\.") ? "true" : "false")}}, usesCulture: {{(script.Contains("net.setCulture(") ? "true" : "false")}})
+                {{Literal(name)}}, usesDotNet: {{(Regex.IsMatch(script, @"\bnet\.") ? "true" : "false")}}, usesCulture: {{(script.Contains("net.setCulture(") ? "true" : "false")}}{{modules}})
             {
                 protected override string Script => {{Literal(script)}};
 

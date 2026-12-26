@@ -1,11 +1,15 @@
 using System.Buffers;
 using System.ComponentModel;
 using System.Globalization;
+using System.Reflection;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Text.Unicode;
+
+[assembly: Norrsken.Glimt.JavaScriptModule("glimt", IsCompact = true)]
+[assembly: Norrsken.Glimt.JavaScriptModule("dotnet", IsCompact = true)]
 
 namespace Norrsken.Glimt;
 
@@ -13,8 +17,10 @@ namespace Norrsken.Glimt;
 /// <param name="name">The page's name, as in <see cref="PageAttribute"/>.</param>
 /// <param name="usesDotNet">Whether the JavaScript uses what is in client/dotnet.js.</param>
 /// <param name="usesCulture">Whether the JavaScript writes or reads numbers and dates.</param>
+/// <param name="modules">The JavaScript files from libraries that it uses, as in <see cref="JavaScriptModuleAttribute"/>.</param>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public abstract class GlimtPage<TModel>(string name, bool usesDotNet, bool usesCulture) : IDotNetPage
+public abstract class GlimtPage<TModel>(
+    string name, bool usesDotNet, bool usesCulture, params (string Name, Assembly Assembly)[] modules) : IDotNetPage
 {
     private static readonly JsonWriterOptions s_json = new() { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
 
@@ -58,13 +64,15 @@ public abstract class GlimtPage<TModel>(string name, bool usesDotNet, bool usesC
     public IReadOnlyList<PageAsset> Assets()
     {
         var file = name.Replace('/', '.');
-        var imports = $"import * as $ from './{Client.Glimt.File}'\n" + (usesDotNet ? $"import * as net from './{Client.DotNet.File}'\n" : "");
-        List<PageAsset> assets = [new(file, "js", imports + Script), Client.Glimt];
+        List<(string Name, PageAsset Asset)> shared = [("$", Client.Glimt)];
         if (usesDotNet)
         {
-            assets.Add(Client.DotNet);
+            shared.Add(("net", Client.DotNet));
         }
 
+        shared.AddRange(modules.Select(m => (m.Name, Client.Read(m.Name, m.Assembly))));
+        var imports = string.Concat(shared.Select(s => $"import * as {s.Name} from './{s.Asset.File}'\n"));
+        List<PageAsset> assets = [new(file, "js", imports + Script), .. shared.Select(s => s.Asset)];
         if (Style != "")
         {
             assets.Add(new(file, "css", Style));
@@ -77,18 +85,20 @@ public abstract class GlimtPage<TModel>(string name, bool usesDotNet, bool usesC
 /// <summary>The JavaScript that all pages share.</summary>
 internal static partial class Client
 {
-    public static PageAsset Glimt { get; } = Read("glimt");
+    public static PageAsset Glimt { get; } = Read("glimt", typeof(Client).Assembly);
 
-    public static PageAsset DotNet { get; } = Read("dotnet");
+    public static PageAsset DotNet { get; } = Read("dotnet", typeof(Client).Assembly);
 
-    private static PageAsset Read(string name)
+    public static PageAsset Read(string name, Assembly assembly)
     {
-        using var stream = typeof(Client).Assembly.GetManifestResourceStream($"{name}.js")!;
-        // Visitors don't need the comments. None of the files has a string that looks like one.
-        return new(name, "js", Comments().Replace(new StreamReader(stream).ReadToEnd(), ""));
+        using var stream = assembly.GetManifestResourceStream($"{name}.js")
+            ?? throw new FileNotFoundException($"{assembly.GetName().Name} has no embedded resource with the name '{name}.js'.");
+        var script = new StreamReader(stream).ReadToEnd();
+        var isCompact = assembly.GetCustomAttributes<JavaScriptModuleAttribute>().First(m => m.Name == name).IsCompact;
+        return new(name, "js", isCompact ? Comments().Replace(script, "") : script);
     }
 
-    [GeneratedRegex(@"^\s*(//.*|/\*\*[\s\S]*?\*/)?\s*\n|^[ ]+", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^\s*(//.*|/\*\*((?!\*/)[\s\S])*\*/)?\s*\n|^[ ]+", RegexOptions.Multiline)]
     private static partial Regex Comments();
 }
 

@@ -1,0 +1,122 @@
+{
+  "information_for_contributors": [
+    "Colors C# with markup. The C# is colored by the grammar that the editor already has, and this adds the markup.",
+    "JsxLowering.cs decides what is markup, so the two must be changed together."
+  ],
+  "name": "C# JSX",
+  "scopeName": "source.cs.jsx",
+  "fileTypes": ["csjsx"],
+  "patterns": [{ "include": "source.cs" }],
+  "injections": { "L:source.cs.jsx - string - comment": { "patterns": [{ "include": "#markup" }] } },
+  "repository": {
+    "markup": {
+      "comment": "Where there can be C#. Less than and type arguments follow a name or a value, but markup never does.",
+      "patterns": [
+        {
+          "name": "meta.tag.csjsx",
+          "begin": "(?<=^|[\\s({\\[,;:?=&|!]|=>)(?:(?<=\\breturn )|(?<![\\w)\\]\"'] ))(<)(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)(?![\\w.:-])",
+          "beginCaptures": { "1": { "name": "punctuation.definition.tag.begin.csjsx" }, "2": { "name": "entity.name.tag.csjsx" } },
+          "end": "/?>",
+          "endCaptures": { "0": { "name": "punctuation.definition.tag.end.csjsx" } },
+          "patterns": [{ "include": "#attribute" }]
+        },
+        {
+          "name": "meta.tag.csjsx",
+          "begin": "(?<=^|[\\s({\\[,;:?=&|!]|=>)(?:(?<=\\breturn )|(?<![\\w)\\]\"'] ))(<)(?=[[:alpha:]>])(?:([[:upper:]][\\w.:-]*)|([\\w.:-]+))?",
+          "beginCaptures": {
+            "1": { "name": "punctuation.definition.tag.begin.csjsx" },
+            "2": { "name": "entity.name.tag.csjsx support.class.component.csjsx" },
+            "3": { "name": "entity.name.tag.csjsx" }
+          },
+          "end": "(/>)|(</)(?:([[:upper:]][\\w.:-]*)|([\\w.:-]+))?\\s*(>)",
+          "endCaptures": {
+            "1": { "name": "punctuation.definition.tag.end.csjsx" },
+            "2": { "name": "punctuation.definition.tag.begin.csjsx" },
+            "3": { "name": "entity.name.tag.csjsx support.class.component.csjsx" },
+            "4": { "name": "entity.name.tag.csjsx" },
+            "5": { "name": "punctuation.definition.tag.end.csjsx" }
+          },
+          "patterns": [{ "include": "#content" }, { "include": "#attribute" }]
+        }
+      ]
+    },
+    "element": {
+      "comment": "In other markup, where < is always an element.",
+      "patterns": [
+        {
+          "name": "meta.tag.csjsx",
+          "begin": "(<)(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)(?![\\w.:-])",
+          "beginCaptures": { "1": { "name": "punctuation.definition.tag.begin.csjsx" }, "2": { "name": "entity.name.tag.csjsx" } },
+          "end": "/?>",
+          "endCaptures": { "0": { "name": "punctuation.definition.tag.end.csjsx" } },
+          "patterns": [{ "include": "#attribute" }]
+        },
+        {
+          "name": "meta.tag.csjsx",
+          "begin": "(<)(?!/)(?:([[:upper:]][\\w.:-]*)|([\\w.:-]+))?",
+          "beginCaptures": {
+            "1": { "name": "punctuation.definition.tag.begin.csjsx" },
+            "2": { "name": "entity.name.tag.csjsx support.class.component.csjsx" },
+            "3": { "name": "entity.name.tag.csjsx" }
+          },
+          "end": "(/>)|(</)(?:([[:upper:]][\\w.:-]*)|([\\w.:-]+))?\\s*(>)",
+          "endCaptures": {
+            "1": { "name": "punctuation.definition.tag.end.csjsx" },
+            "2": { "name": "punctuation.definition.tag.begin.csjsx" },
+            "3": { "name": "entity.name.tag.csjsx support.class.component.csjsx" },
+            "4": { "name": "entity.name.tag.csjsx" },
+            "5": { "name": "punctuation.definition.tag.end.csjsx" }
+          },
+          "patterns": [{ "include": "#content" }, { "include": "#attribute" }]
+        }
+      ]
+    },
+    "content": {
+      "contentName": "meta.jsx.children.csjsx",
+      "begin": ">",
+      "beginCaptures": { "0": { "name": "punctuation.definition.tag.end.csjsx" } },
+      "end": "(?=</)",
+      "patterns": [
+        { "match": "[^<{&]+", "name": "meta.text.csjsx" },
+        { "include": "#element" },
+        { "include": "#hole" },
+        { "include": "#entity" }
+      ]
+    },
+    "attribute": {
+      "patterns": [
+        { "match": "[[:alpha:]][\\w.:-]*", "name": "entity.other.attribute-name.csjsx" },
+        { "match": "=", "name": "punctuation.separator.key-value.csjsx" },
+        {
+          "name": "string.quoted.double.csjsx",
+          "begin": "\"",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.csjsx" } },
+          "end": "\"",
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.csjsx" } },
+          "patterns": [{ "include": "#entity" }]
+        },
+        {
+          "name": "string.quoted.single.csjsx",
+          "begin": "'",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.csjsx" } },
+          "end": "'",
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.csjsx" } },
+          "patterns": [{ "include": "#entity" }]
+        },
+        { "include": "#hole" }
+      ]
+    },
+    "hole": {
+      "contentName": "meta.embedded.expression.csjsx",
+      "begin": "\\{",
+      "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.csjsx" } },
+      "end": "\\}",
+      "endCaptures": { "0": { "name": "punctuation.section.embedded.end.csjsx" } },
+      "patterns": [
+        { "match": "\\.\\.\\.", "name": "keyword.operator.spread.csjsx" },
+        { "include": "source.cs#expression" }
+      ]
+    },
+    "entity": { "match": "&(?:\\w+|#\\d+|#[xX]\\h+);", "name": "constant.character.entity.csjsx" }
+  }
+}

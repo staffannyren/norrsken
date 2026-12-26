@@ -1,9 +1,10 @@
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace Browser.Tests;
 
 /// <summary>Tests what Glimt does in the browser, with the pages in Glimt.App.</summary>
-public sealed class GlimtTests(BrowserFixture fixture) : IClassFixture<BrowserFixture>
+public sealed class GlimtTests(BrowserFixture fixture)
 {
     // Attributes in order, and without those that the browser has as properties instead.
     private const string Html = """
@@ -20,12 +21,13 @@ public sealed class GlimtTests(BrowserFixture fixture) : IClassFixture<BrowserFi
         """;
 
     [Theory]
-    [InlineData("/cases")]
-    [InlineData("/table?rows=30")]
-    [InlineData("/changes")]
-    public async Task The_browser_makes_the_same_page_as_the_server(string url)
+    [InlineData("Cases", "/cases")]
+    [InlineData("Cases", "/table?rows=30")]
+    [InlineData("Cases", "/changes")]
+    [InlineData("Glimt", "/components")]
+    public async Task The_browser_makes_the_same_page_as_the_server(string app, string url)
     {
-        await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps["Cases"] });
+        await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps[app] });
         var server = await context.NewPageAsync();
         await server.RouteAsync("**/*.js", route => route.AbortAsync());
         await server.GotoAsync(url);
@@ -45,8 +47,10 @@ public sealed class GlimtTests(BrowserFixture fixture) : IClassFixture<BrowserFi
         });
         await browser.GotoAsync(url);
         await Assertions.Expect(browser.Locator("#root")).Not.ToBeEmptyAsync();
-        // The effect on this page changes a text as soon as it runs.
-        expected = url == "/changes" ? expected.Replace("<p id=\"effects\"></p>", "<p id=\"effects\">0+0=0</p>") : expected;
+        // The effects on this page change a text as soon as they run.
+        expected = url == "/changes"
+            ? expected.Replace("<p id=\"effects\"></p>", "<p id=\"effects\">0+0=0</p>").Replace("<p id=\"shown\"></p>", "<p id=\"shown\">0: even</p>")
+            : expected;
         Assert.Equal(expected, await browser.Locator("#root").EvaluateAsync<string>(Html));
 
         var (page, problems) = await Open(context, url);
@@ -136,6 +140,8 @@ public sealed class GlimtTests(BrowserFixture fixture) : IClassFixture<BrowserFi
         await Assertions.Expect(page.Locator("#kept")).ToHaveValueAsync("written");
         await Assertions.Expect(page.Locator("#text b")).ToHaveTextAsync("odd");
         await Assertions.Expect(page.Locator("#effects")).ToHaveTextAsync("1+1=2");
+        // An effect sees the page as it is after the change.
+        await Assertions.Expect(page.Locator("#shown")).ToHaveTextAsync("1: odd");
         await Assertions.Expect(page).ToHaveTitleAsync("Count 1");
 
         await count.ClickAsync();
@@ -158,8 +164,7 @@ public sealed class GlimtTests(BrowserFixture fixture) : IClassFixture<BrowserFi
     {
         await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps["Glimt"] });
         var (page, problems) = await Open(context, "/orders");
-        var table = page.GetByRole(AriaRole.Table);
-        var expected = await table.InnerHTMLAsync();
+        var expected = await Table();
 
         await page.GetByLabel("Sök kund").FillAsync("nobody");
         await Assertions.Expect(page.GetByRole(AriaRole.Row)).ToHaveCountAsync(1);
@@ -168,8 +173,11 @@ public sealed class GlimtTests(BrowserFixture fixture) : IClassFixture<BrowserFi
 
         Assert.Contains("15 december 2026", expected);
         Assert.Contains("1250,50", expected);
-        Assert.Equal(expected, await table.InnerHTMLAsync());
+        Assert.Equal(expected, await Table());
         Assert.Empty(problems);
+
+        // New rows have new ids.
+        async Task<string> Table() => Regex.Replace(await page.GetByRole(AriaRole.Table).InnerHTMLAsync(), " id=\"g\\d+", " id=\"");
     }
 
     [Fact]

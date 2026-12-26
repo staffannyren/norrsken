@@ -1,20 +1,219 @@
+/* Written for the phone first, where each order is a card. With more room they become the rows of a table. */
+
 body {
   font-family: system-ui, sans-serif;
-  margin: 2rem;
+  margin: clamp(1rem, 4vw, 2rem);
+}
+
+main {
+  container-type: inline-size;
+  max-width: 64rem;
+}
+
+/* A field with smaller text makes the iPhone zoom in. */
+button,
+input {
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 1rem;
 }
 
 label {
-  margin-right: 0.5rem;
+  display: block;
+  margin-bottom: 0.25rem;
+}
+
+input {
+  border: 1px solid #767676;
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  width: 100%;
+}
+
+label + input {
+  max-width: 20rem;
+}
+
+:focus-visible {
+  outline: 2px solid #0a6cff;
+  outline-offset: 1px;
+}
+
+input:user-invalid {
+  border-color: #c62828;
+  outline-color: #c62828;
 }
 
 table {
-  border-collapse: collapse;
+  border-spacing: 0;
   margin-top: 1rem;
+  width: 100%;
 }
 
-th,
-td {
-  border-bottom: 1px solid #ddd;
-  padding: 0.5rem 1rem 0.5rem 0;
+th {
+  font-weight: 600;
   text-align: left;
+}
+
+/* ---- Cards */
+
+table,
+tbody {
+  display: block;
+}
+
+/* The headings are still here, since they are how the orders are sorted. */
+thead,
+thead tr {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+thead th:not(:has(button)) {
+  clip-path: inset(50%);
+  position: absolute;
+}
+
+thead button {
+  background: #fff;
+  border: 1px solid #bbb;
+  border-radius: 99px;
+  cursor: pointer;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+}
+
+[aria-sort] button {
+  background: #e4efff;
+  border-color: #0a6cff;
+}
+
+[aria-sort='ascending'] button::after {
+  content: ' ↑' / '';
+}
+
+[aria-sort='descending'] button::after {
+  content: ' ↓' / '';
+}
+
+tbody tr {
+  align-items: center;
+  border: 1px solid #ddd;
+  border-radius: 10px;
+  display: grid;
+  gap: 0.25rem 1rem;
+  grid-template-columns: 1fr auto;
+  margin-top: 0.75rem;
+  padding: 0.5rem 1rem;
+}
+
+tbody td {
+  color: #555;
+}
+
+tbody td:nth-of-type(2) {
+  justify-self: end;
+}
+
+.total {
+  grid-area: 1 / 2;
+}
+
+.note {
+  grid-column: 1 / -1;
+}
+
+/* What can be changed. The text is in the same place as in the field that it turns into. */
+tbody button,
+tbody input {
+  min-height: 2.75rem;
+  margin: 0 -0.5rem;
+  padding: 0.25rem 0.5rem;
+}
+
+tbody button {
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: #111;
+  cursor: pointer;
+  text-align: left;
+  text-decoration: underline dotted #767676;
+  text-underline-offset: 0.25em;
+}
+
+tbody button:hover {
+  background: #f0f0f0;
+}
+
+.note :is(button, input) {
+  width: calc(100% + 1rem);
+}
+
+.total :is(button, input) {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.total input {
+  width: 8rem;
+}
+
+/* ---- Table */
+
+@container (min-width: 42rem) {
+  table,
+  thead,
+  tbody,
+  thead tr,
+  tbody tr {
+    display: revert;
+  }
+
+  thead th:not(:has(button)) {
+    clip-path: none;
+    position: static;
+  }
+
+  th,
+  td {
+    border-bottom: 1px solid #ddd;
+    padding: 0.25rem 1.5rem 0.25rem 0;
+  }
+
+  thead button {
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    font-weight: 600;
+    margin: 0 -0.5rem;
+    min-height: 2.25rem;
+    padding: 0 0.5rem;
+  }
+
+  tbody button,
+  tbody input {
+    min-height: 2.25rem;
+  }
+
+  th:nth-child(4),
+  .total {
+    text-align: right;
+    width: 8rem;
+  }
+
+  .total input {
+    width: calc(100% + 1rem);
+  }
+
+  /* Takes the room that is left. */
+  .note {
+    width: 100%;
+  }
+
+  th:not(:last-child),
+  td:not(:last-child) {
+    white-space: nowrap;
+  }
 }

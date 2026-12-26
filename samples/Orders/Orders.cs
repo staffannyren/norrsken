@@ -9,6 +9,11 @@ public record OrderRow(int Id, string Customer, decimal Total, OrderStatus Statu
 [Page("Orders/Index")]
 public record OrdersIndex(IReadOnlyList<OrderRow> Orders);
 
+public record Customer(string Id, string Name, string City);
+
+[Page("Components/Index")]
+public record ComponentsIndex(IReadOnlyList<Customer> Customers);
+
 /// <summary>Stands in for a database.</summary>
 public class OrderStore
 {
@@ -20,5 +25,19 @@ public class OrderStore
         new(4, "Östersunds Cykel", 2199m, OrderStatus.New, new(2026, 12, 18), null),
     ];
 
+    private readonly Customer[] _customers =
+    [
+        new("k1", "Åkessons Bageri", "Luleå"),
+        new("k2", "Boda Bygg", "Umeå"),
+        new("k3", "Fjäll & Friluft", "Åre"),
+        new("k4", "Gävle Glas", "Gävle"),
+        new("k5", "Norrlands Trä", "Sundsvall"),
+        new("k6", "Norrskenets Café", "Kiruna"),
+        new("k7", "Skellefte Skor", "Skellefteå"),
+        new("k8", "Östersunds Cykel", "Östersund"),
+    ];
+
     public IReadOnlyList<OrderRow> GetOrders() => _orders;
+
+    public IReadOnlyList<Customer> GetCustomers() => _customers;
 }

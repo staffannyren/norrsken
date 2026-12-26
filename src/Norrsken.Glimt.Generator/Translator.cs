@@ -26,12 +26,16 @@ internal sealed class Translator(Compilation compilation, IReadOnlyDictionary<st
     private readonly StringBuilder _functions = new();
     private readonly HashSet<ISymbol> _used = new(SymbolEqualityComparer.Default);
     private readonly HashSet<SyntaxTree> _trees = [];
+    private readonly SortedDictionary<string, INamedTypeSymbol> _modules = [];
 
     /// <summary>Whether something didn't compile. The C# compiler tells about that.</summary>
     public bool HasInvalidCode { get; set; }
 
     /// <summary>The files that the page has code from.</summary>
     public IEnumerable<string> Files => _trees.Select(t => t.GetRoot().GetLocation().GetMappedLineSpan().Path);
+
+    /// <summary>The JavaScript files that the page uses from libraries: their names, and a type in the same assembly.</summary>
+    public IReadOnlyDictionary<string, INamedTypeSymbol> Modules => _modules;
 
     /// <summary>The page as a JavaScript module, without its imports, and the C# that writes its view model as JSON.</summary>
     public (string Script, string Writer) Page(IMethodSymbol page, ITypeSymbol model)
@@ -136,8 +140,8 @@ internal sealed class Translator(Compilation compilation, IReadOnlyDictionary<st
         return Name(method, method.ContainingType.Name, "$" + name, final => Method(method, final));
     }
 
-    /// <summary>JavaScript that the method has been given instead of its C#.</summary>
-    private static string? OwnJavaScript(IMethodSymbol method) => method.GetAttributes()
+    /// <summary>JavaScript that a method or a property has been given instead of its C#.</summary>
+    public static string? OwnJavaScript(ISymbol member) => (member is IMethodSymbol { AssociatedSymbol: { } property } ? property : member).GetAttributes()
         .FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "Norrsken.Glimt.JavaScriptAttribute")
         ?.ConstructorArguments.FirstOrDefault().Value as string;
 
@@ -147,7 +151,7 @@ internal sealed class Translator(Compilation compilation, IReadOnlyDictionary<st
         method = method.OriginalDefinition;
         if (OwnJavaScript(method) is not null)
         {
-            return method.IsStatic ? null : "A method with [JavaScript] must be static.";
+            return null;
         }
 
         if (method.DeclaringSyntaxReferences.Length == 0)
@@ -170,7 +174,16 @@ internal sealed class Translator(Compilation compilation, IReadOnlyDictionary<st
     {
         if (OwnJavaScript(method) is { } code)
         {
-            Emit($"function {name}({string.Join(", ", method.Parameters.Select(p => p.Name))}) {{\n  return ({code});\n}}\n");
+            var names = method.Parameters.Select(p => p.Name);
+            Emit($"function {name}({string.Join(", ", method.IsStatic ? names : names.Prepend("self"))}) {{\n  return ({code});\n}}\n");
+            foreach (var module in method.ContainingAssembly.GetAttributes()
+                .Where(a => a.AttributeClass?.ToDisplayString() == "Norrsken.Glimt.JavaScriptModuleAttribute")
+                .Select(a => (string)a.ConstructorArguments[0].Value!)
+                .Where(module => Regex.IsMatch(code, $@"(?<![\w$.]){Regex.Escape(module)}\.")))
+            {
+                _modules[module] = method.ContainingType;
+            }
+
             return;
         }
 

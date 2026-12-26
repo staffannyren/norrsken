@@ -59,3 +59,6 @@ nunit-*.xml
 # Client build
 node_modules/
 dist/
+
+# Editor extension
+*.vsix

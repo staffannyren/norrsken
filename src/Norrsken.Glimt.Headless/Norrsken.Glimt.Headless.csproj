@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Norrsken.Glimt</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Norrsken.Glimt\Norrsken.Glimt.csproj" />
+    <!-- The same file as in the npm package. -->
+    <EmbeddedResource Include="..\headless\src\headless.js" LogicalName="headless.js" />
+  </ItemGroup>
+
+</Project>
