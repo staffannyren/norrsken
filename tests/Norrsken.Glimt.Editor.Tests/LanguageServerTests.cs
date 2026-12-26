@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Norrsken.Glimt.Editor.Tests;
 
@@ -40,6 +41,19 @@ public sealed class LanguageServerTests : IDisposable
         Assert.Contains("GLIMT001", (await AskHandlerAsync("problems", path, typed))!.AsArray().Select(p => (string?)p!["id"]));
         Assert.Contains("model", (string?)(await AskHandlerAsync("hover", path, typed[..^1]))!["code"]);
         Assert.Equal(path, (string?)Assert.Single((await AskHandlerAsync("definition", path, typed[..^1]))!.AsArray())!["path"]);
+
+        // A name in a C# file. The server finds it in the code that the page is turned into, and the extension takes the page instead.
+        var modelPath = Path.Combine(s_root, "tests", "Glimt.App", "Program.cs");
+        var model = await File.ReadAllTextAsync(modelPath, TestContext.Current.CancellationToken);
+        var before = model[..(model.IndexOf("record CasesModel(", StringComparison.Ordinal) + "record CasesModel".Length)];
+        var found = await AskAsync("textDocument/references", new
+        {
+            textDocument = new { uri = new Uri(modelPath) },
+            position = new { line = before.Count(c => c == '\n'), character = before.Length - before.LastIndexOf('\n') - 1 },
+            context = new { includeDeclaration = true },
+        });
+        Assert.Contains(found.AsArray(), p => Regex.IsMatch((string)p!["uri"]!, "^roslyn-source-generated://.*Cases.*Norrsken.Glimt.Generator"));
+        Assert.Contains(path, (await AskHandlerAsync("references", modelPath, before))!.AsArray().Select(p => (string?)p!["path"]));
     }
 
     public void Dispose()

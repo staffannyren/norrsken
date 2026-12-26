@@ -16,6 +16,7 @@
   },
   "categories": ["Programming Languages"],
   "main": "./extension.js",
+  "activationEvents": ["workspaceContains:**/*.csjsx"],
   "files": ["extension.js", "server", "*.json"],
   "capabilities": {
     "untrustedWorkspaces": {

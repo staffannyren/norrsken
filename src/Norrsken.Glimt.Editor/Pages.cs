@@ -94,6 +94,13 @@ internal sealed class Pages
     public (Page Page, Document Document)? Find(string path) =>
         _entries.FirstOrDefault(e => e.Page.Path == path) is { } entry ? (entry.Page, Solution.GetDocument(entry.Code)!) : null;
 
+    /// <summary>
+    /// An ordinary C# file, or null when it isn't in a project that is loaded. It can be in several, and then the one with .csjsx
+    /// files is what matters.
+    /// </summary>
+    public Document? FindCode(string path) => Solution.GetDocumentIdsWithFilePath(path)
+        .OrderByDescending(id => InProject(id.ProjectId).Any()).Select(id => Solution.GetDocument(id)).FirstOrDefault(d => d is not null);
+
     /// <summary>The .csjsx file that a file with C# comes from, or null for other files.</summary>
     public Page? FromCode(string path) => _entries.FirstOrDefault(e => e.Page.CodePath == path)?.Page;
 

@@ -15,7 +15,25 @@ internal sealed record Place(string Path, LinePositionSpan Span);
 /// <param name="Text">What to replace it with.</param>
 internal sealed record Edit(string Path, LinePositionSpan Span, string Text);
 
-/// <summary>What a name in a .csjsx file stands for, and where it is used.</summary>
+/// <summary>Where someone is in a file.</summary>
+/// <param name="Document">The file, or the C# that a .csjsx file is turned into.</param>
+/// <param name="Place">Where that is in the C#, or null when it isn't in C#.</param>
+/// <param name="Source">What the file has in it.</param>
+/// <param name="Position">Where that is in the file.</param>
+internal sealed record Spot(Document Document, int? Place, SourceText Source, int Position)
+{
+    public static async Task<Spot> InCodeAsync(Document document, LinePosition line, CancellationToken cancellation)
+    {
+        var source = await document.GetTextAsync(cancellation);
+        var position = source.Lines.GetPosition(line);
+        return new(document, position, source, position);
+    }
+
+    public async Task<ISymbol?> FindAsync(CancellationToken cancellation) =>
+        Place is { } place ? await SymbolFinder.FindSymbolAtPositionAsync(Document, place, cancellation) : null;
+}
+
+/// <summary>What a name stands for, and where it is used.</summary>
 internal static class Symbols
 {
     /// <summary>What the name before or at a place can stand for. A call that isn't finished can be about several methods.</summary>
@@ -32,9 +50,6 @@ internal static class Symbols
         var symbol = model.GetSymbolInfo(root.FindToken(Math.Max(place - 1, 0)).Parent!, cancellation);
         return symbol.Symbol is null ? symbol.CandidateSymbols : [symbol.Symbol];
     }
-
-    private static async Task<ISymbol?> FindAsync(Page page, Document document, int position, CancellationToken cancellation) =>
-        page.ToCode(position) is { } place ? await SymbolFinder.FindSymbolAtPositionAsync(document, place, cancellation) : null;
 
     /// <summary>The declaration of what is at a place, and what is written about it.</summary>
     public static async Task<object?> DescribeAsync(Page page, Document document, int position, CancellationToken cancellation)
@@ -53,10 +68,9 @@ internal static class Symbols
         };
     }
 
-    public static async Task<IReadOnlyList<Place>> DefinitionAsync(
-        Pages pages, Page page, Document document, int position, CancellationToken cancellation)
+    public static async Task<IReadOnlyList<Place>> DefinitionAsync(Pages pages, Spot spot, CancellationToken cancellation)
     {
-        if (await FindAsync(page, document, position, cancellation) is not { } symbol)
+        if (await spot.FindAsync(cancellation) is not { } symbol)
         {
             return [];
         }
@@ -66,10 +80,9 @@ internal static class Symbols
         return Places(pages, symbol.Locations);
     }
 
-    public static async Task<IReadOnlyList<Place>> ReferencesAsync(
-        Pages pages, Page page, Document document, int position, CancellationToken cancellation)
+    public static async Task<IReadOnlyList<Place>> ReferencesAsync(Pages pages, Spot spot, CancellationToken cancellation)
     {
-        if (await FindAsync(page, document, position, cancellation) is not { } symbol)
+        if (await spot.FindAsync(cancellation) is not { } symbol)
         {
             return [];
         }
@@ -104,33 +117,33 @@ internal static class Symbols
         return [.. places.Distinct()];
     }
 
-    /// <summary>Where the name at a place is, or null when it can't be changed.</summary>
-    public static async Task<LinePositionSpan?> NameAsync(Page page, Document document, int position, CancellationToken cancellation)
+    /// <summary>Where the name at a place is, or null when it can't be changed or no .csjsx file has it.</summary>
+    public static async Task<LinePositionSpan?> NameAsync(Pages pages, Spot spot, CancellationToken cancellation)
     {
-        if (await FindAsync(page, document, position, cancellation) is not { } symbol || !symbol.Locations.Any(l => l.IsInSource))
+        if (await spot.FindAsync(cancellation) is not { } symbol || !symbol.Locations.Any(l => l.IsInSource)
+            || !(await ReferencesAsync(pages, spot, cancellation)).Any(p => pages.Find(p.Path) is not null))
         {
             return null;
         }
 
-        var start = position;
-        var end = position;
-        while (start > 0 && SyntaxFacts.IsIdentifierPartCharacter(page.Source[start - 1]))
+        var start = spot.Position;
+        var end = spot.Position;
+        while (start > 0 && SyntaxFacts.IsIdentifierPartCharacter(spot.Source[start - 1]))
         {
             start--;
         }
 
-        while (end < page.Source.Length && SyntaxFacts.IsIdentifierPartCharacter(page.Source[end]))
+        while (end < spot.Source.Length && SyntaxFacts.IsIdentifierPartCharacter(spot.Source[end]))
         {
             end++;
         }
 
-        return end > start ? page.Source.Lines.GetLinePositionSpan(TextSpan.FromBounds(start, end)) : null;
+        return end > start ? spot.Source.Lines.GetLinePositionSpan(TextSpan.FromBounds(start, end)) : null;
     }
 
-    public static async Task<IReadOnlyList<Edit>> RenameAsync(
-        Pages pages, Page page, Document document, int position, string name, CancellationToken cancellation)
+    public static async Task<IReadOnlyList<Edit>> RenameAsync(Pages pages, Spot spot, string name, CancellationToken cancellation)
     {
-        if (await FindAsync(page, document, position, cancellation) is not { } symbol)
+        if (await spot.FindAsync(cancellation) is not { } symbol)
         {
             return [];
         }

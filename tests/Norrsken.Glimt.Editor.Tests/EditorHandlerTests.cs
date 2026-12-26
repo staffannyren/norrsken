@@ -12,6 +12,7 @@ public class EditorHandlerTests
     private const string PagePath = "/app/Pages/Index.csjsx";
     private const string OtherPath = "/app/Other.csjsx";
     private const string ModelPath = "/app/Model.cs";
+    private const string CodePath = "/app/Start.cs";
 
     private const string Model = """
         namespace App;
@@ -19,6 +20,15 @@ public class EditorHandlerTests
         /// <param name="Customer">Who it is for.</param>
         public record Order(string Customer, int Total);
         public record Orders(List<Order> Rows);
+        """;
+
+    private const string Code = """
+        namespace App;
+
+        public static class Start
+        {
+            public static View Show(Order order) => Index.Line(order);
+        }
         """;
 
     private const string Other = """
@@ -178,7 +188,7 @@ public class EditorHandlerTests
     [Fact]
     public async Task Finds_where_a_name_is_used() =>
         Assert.Equal(
-            "/app/Pages/Index.csjsx 22:24 Line|/app/Other.csjsx 6:52 Line|/app/Pages/Index.csjsx 17:46 Line".Split('|').Order(),
+            "/app/Pages/Index.csjsx 22:24 Line|/app/Other.csjsx 6:52 Line|/app/Pages/Index.csjsx 17:46 Line|/app/Start.cs 5:51 Line".Split('|').Order(),
             Text(await AskAsync<Place[]>("references", Page, At("<Li$$ne order"))).Split('|').Order());
 
     [Theory]
@@ -219,6 +229,48 @@ public class EditorHandlerTests
         Assert.Equal(expected, span is { } name ? Read(Page, name) : null);
     }
 
+    [Theory]
+    [InlineData(CodePath, Code, "Index.Li$$ne", "/app/Pages/Index.csjsx 22:24 Line")]
+    [InlineData(ModelPath, Model, "string Cust$$omer", "/app/Model.cs 4:28 Customer")]
+    public async Task Goes_from_a_CSharp_file_to_where_a_name_is_declared(string path, string source, string marked, string expected) =>
+        Assert.Equal(expected, Text(await AskAsync<Place[]>("definition", source, At(marked, source), path: path)));
+
+    [Fact]
+    public async Task Finds_where_a_name_from_a_CSharp_file_is_used()
+    {
+        var places = await AskAsync<Place[]>("references", Model, At("string Cust$$omer", Model), path: ModelPath);
+
+        Assert.Equal("/app/Pages/Index.csjsx 23:57 Customer", Text([.. places!.Where(p => p.Path.EndsWith(".csjsx"))]));
+    }
+
+    [Fact]
+    public async Task Changes_a_name_from_a_CSharp_file_everywhere()
+    {
+        var files = await RenameAsync("string Cust$$omer", "Buyer", ModelPath, Model);
+
+        Assert.Contains("Order(string Buyer, int Total)", files[ModelPath]);
+        Assert.Contains("{order.Buyer}", files[PagePath]);
+
+        files = await RenameAsync("Index.Li$$ne", "Row", CodePath, Code);
+
+        Assert.Contains("Index.Row(order)", files[CodePath]);
+        Assert.Contains("<Row order={order} isLarge />", files[PagePath]);
+        Assert.Contains("<Index.Row order={order} />", files[OtherPath]);
+    }
+
+    [Theory]
+    [InlineData(ModelPath, Model, "string Cust$$omer", "Customer")]
+    [InlineData(CodePath, Code, "Index.Line$$", "Line")]
+    // The C# server can do these by itself.
+    [InlineData(ModelPath, Model, "int Tot$$al", null)]
+    [InlineData(CodePath, Code, "Sh$$ow", null)]
+    public async Task Only_changes_names_that_pages_have_in_a_CSharp_file(string path, string source, string marked, string? expected)
+    {
+        var span = await AskAsync<LinePositionSpan?>("name", source, At(marked, source), path: path);
+
+        Assert.Equal(expected, span is { } name ? Read(source, name) : null);
+    }
+
     [Fact]
     public async Task Says_when_a_file_is_not_in_a_project()
     {
@@ -250,9 +302,9 @@ public class EditorHandlerTests
         return (marked.Replace("$$", ""), marked.IndexOf("$$", StringComparison.Ordinal));
     }
 
-    private static int At(string marked)
+    private static int At(string marked, string source = Page)
     {
-        var start = Page.IndexOf(marked.Replace("$$", ""), StringComparison.Ordinal);
+        var start = source.IndexOf(marked.Replace("$$", ""), StringComparison.Ordinal);
         Assert.True(start >= 0);
         return start + marked.IndexOf("$$", StringComparison.Ordinal);
     }
@@ -267,10 +319,10 @@ public class EditorHandlerTests
         [.. (await AskAsync<Problem[]>("problems", source, 0, other: other))!.Select(p =>
             $"{p.Span.Start.Line + 1}:{p.Span.Start.Character + 1} {Read(source, p.Span)} {p.Id} {p.Message}")];
 
-    private static async Task<Dictionary<string, string>> RenameAsync(string marked, string name)
+    private static async Task<Dictionary<string, string>> RenameAsync(string marked, string name, string path = PagePath, string source = Page)
     {
-        var files = new Dictionary<string, string> { [PagePath] = Page, [OtherPath] = Other, [ModelPath] = Model };
-        foreach (var edits in (await AskAsync<Edit[]>("rename", Page, At(marked), name: name))!.GroupBy(e => e.Path))
+        var files = new Dictionary<string, string> { [PagePath] = Page, [OtherPath] = Other, [ModelPath] = Model, [CodePath] = Code };
+        foreach (var edits in (await AskAsync<Edit[]>("rename", source, At(marked, source), name: name, path: path))!.GroupBy(e => e.Path))
         {
             var text = SourceText.From(files[edits.Key]);
             files[edits.Key] = text.WithChanges(edits.Select(e => new TextChange(text.Lines.GetTextSpan(e.Span), e.Text)).OrderBy(c => c.Span)).ToString();
@@ -280,7 +332,7 @@ public class EditorHandlerTests
     }
 
     private static string Text(Place[]? places) => string.Join("|", places!.Select(p =>
-        $"{p.Path} {p.Span.Start.Line + 1}:{p.Span.Start.Character + 1} {Read(p.Path switch { PagePath => Page, OtherPath => Other, _ => Model }, p.Span)}"));
+        $"{p.Path} {p.Span.Start.Line + 1}:{p.Span.Start.Character + 1} {Read(p.Path switch { PagePath => Page, OtherPath => Other, CodePath => Code, _ => Model }, p.Span)}"));
 
     private static string Read(string source, LinePositionSpan span)
     {
@@ -290,12 +342,12 @@ public class EditorHandlerTests
 
     /// <summary>Asks as an editor does, with a page that isn't saved.</summary>
     private static async Task<T?> AskAsync<T>(
-        string kind, string source, int position, char? typed = null, string? name = null, string? other = null)
+        string kind, string source, int position, char? typed = null, string? name = null, string? other = null, string path = PagePath)
     {
         var place = SourceText.From(source).Lines.GetLinePosition(position);
-        var open = new Dictionary<string, string> { [PagePath] = source, [OtherPath] = other ?? Other };
+        var open = new Dictionary<string, string> { [PagePath] = path == PagePath ? source : Page, [OtherPath] = other ?? Other };
         var answer = await EditorHandler.AnswerAsync(
-            new(kind, PagePath, open, place.Line, place.Character, typed, name), s_solution, TestContext.Current.CancellationToken);
+            new(kind, path, open, place.Line, place.Character, typed, name), s_solution, TestContext.Current.CancellationToken);
         return JsonSerializer.SerializeToElement(answer, JsonSerializerOptions.Web).GetProperty("answer").Deserialize<T>(s_json);
     }
 
@@ -320,16 +372,21 @@ public class EditorHandlerTests
         var workspace = new AdhocWorkspace(MefHostServices.Create(
             [.. MefHostServices.DefaultAssemblies, typeof(Microsoft.CodeAnalysis.Completion.CompletionService).Assembly, System.Reflection.Assembly.Load("Microsoft.CodeAnalysis.CSharp.Features")]));
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
-        return workspace.AddProject("App", LanguageNames.CSharp)
+        // Another app has the same model.
+        var solution = AddProject(workspace.CurrentSolution, "Another").Solution;
+        return AddProject(solution, "App")
+            .AddDocument("Start.cs", Code, filePath: CodePath).Project
+            // As they were saved last, which isn't what the questions are about.
+            .AddAdditionalDocument("Index.csjsx", "", filePath: PagePath).Project
+            .AddAdditionalDocument("Other.csjsx", "", filePath: OtherPath).Project.Solution;
+
+        Project AddProject(Solution solution, string name) => solution.AddProject(name, name, LanguageNames.CSharp)
             .WithCompilationOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable))
             .WithMetadataReferences(references.Select(path => MetadataReference.CreateFromFile(path)))
             .AddDocument("Usings.cs", """
                 global using System; global using System.Collections.Generic; global using System.Linq;
                 global using Norrsken.Glimt; global using static Norrsken.Glimt.Markup; global using static Norrsken.Glimt.Reactive;
                 """, filePath: "/app/Usings.cs").Project
-            .AddDocument("Model.cs", Model, filePath: ModelPath).Project
-            // As they were saved last, which isn't what the questions are about.
-            .AddAdditionalDocument("Index.csjsx", "", filePath: PagePath).Project
-            .AddAdditionalDocument("Other.csjsx", "", filePath: OtherPath).Project.Solution;
+            .AddDocument("Model.cs", Model, filePath: ModelPath).Project;
     }
 }

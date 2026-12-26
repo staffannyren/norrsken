@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace Norrsken.Glimt.Editor;
 
-/// <summary>What an editor asks about a .csjsx file.</summary>
+/// <summary>What an editor asks about a .csjsx file, or about a name in a C# file.</summary>
 /// <param name="Kind">What it wants to know.</param>
 /// <param name="Path">The file.</param>
 /// <param name="Open">What the open .csjsx files have in them, by path. They may not be saved.</param>
@@ -18,7 +18,8 @@ internal sealed record Question(
 
 /// <summary>
 /// Answers questions about .csjsx files inside Microsoft's C# language server, which finds this class by its interface.
-/// The extension in src/csjsx asks them.
+/// The extension in src/csjsx asks them. The server knows all about the C# files but the names that .csjsx files have in common
+/// with them.
 /// </summary>
 public sealed class EditorHandler : IExtensionWorkspaceMessageHandler<JsonElement, JsonElement>
 {
@@ -33,24 +34,33 @@ public sealed class EditorHandler : IExtensionWorkspaceMessageHandler<JsonElemen
     internal static async Task<object> AnswerAsync(Question question, Solution solution, CancellationToken cancellation)
     {
         var pages = await Pages.GetAsync(solution, question.Open, cancellation);
+        var line = new LinePosition(question.Line, question.Character);
         if (pages.Find(question.Path) is not var (page, document))
         {
-            return new { IsLoaded = false };
+            return pages.FindCode(question.Path) is { } code
+                ? new { IsLoaded = true, Answer = await AnswerAsync(question, pages, await Spot.InCodeAsync(code, line, cancellation), cancellation) }
+                : new { IsLoaded = false };
         }
 
-        var position = page.Source.Lines.GetPosition(new(question.Line, question.Character));
+        var position = page.Source.Lines.GetPosition(line);
         object? answer = question.Kind switch
         {
             "completion" => await Completions.FindAsync(page, document, position, question.Typed, cancellation),
             "description" => await Completions.DescribeAsync(question.Name!, cancellation),
             "problems" => await Problems.FindAsync(pages, page, document, cancellation),
             "hover" => await Symbols.DescribeAsync(page, document, position, cancellation),
-            "definition" => await Symbols.DefinitionAsync(pages, page, document, position, cancellation),
-            "references" => await Symbols.ReferencesAsync(pages, page, document, position, cancellation),
-            "name" => await Symbols.NameAsync(page, document, position, cancellation),
-            "rename" => await Symbols.RenameAsync(pages, page, document, position, question.Name!, cancellation),
-            _ => throw new ArgumentException($"Unknown question: {question.Kind}", nameof(question)),
+            _ => await AnswerAsync(question, pages, new(document, page.ToCode(position), page.Source, position), cancellation),
         };
         return new { IsLoaded = true, Answer = answer };
     }
+
+    /// <summary>What can be asked about a name in either kind of file.</summary>
+    private static async Task<object?> AnswerAsync(Question question, Pages pages, Spot spot, CancellationToken cancellation) => question.Kind switch
+    {
+        "definition" => await Symbols.DefinitionAsync(pages, spot, cancellation),
+        "references" => await Symbols.ReferencesAsync(pages, spot, cancellation),
+        "name" => await Symbols.NameAsync(pages, spot, cancellation),
+        "rename" => await Symbols.RenameAsync(pages, spot, question.Name!, cancellation),
+        _ => throw new ArgumentException($"Unknown question: {question.Kind}", nameof(question)),
+    };
 }

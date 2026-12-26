@@ -1,10 +1,11 @@
-// Suggestions, errors and names in .csjsx files. Norrsken.Glimt.Editor has the answers, and runs inside the server that the
-// C# extension has started. The C# extension lets others send questions to it.
+// Suggestions, errors and names in .csjsx files, and names that C# files have in common with them. Norrsken.Glimt.Editor has the
+// answers, and runs inside the server that the C# extension has started. The C# extension lets others send questions to it.
 const vscode = require('vscode')
 
 const csharpId = 'ms-dotnettools.csharp'
 const handler = 'Norrsken.Glimt.Editor.EditorHandler'
 const files = { language: 'csjsx', scheme: 'file' }
+const codeFiles = { language: 'csharp', scheme: 'file' }
 
 exports.activate = context => {
   const log = vscode.window.createOutputChannel('C# JSX', { log: true })
@@ -24,6 +25,7 @@ exports.activate = context => {
   context.subscriptions.push(
     ...checkProblems(ask, server, problems, status, log),
     ...suggest(ask),
+    shareNames(ask, server),
     vscode.languages.registerHoverProvider(files, {
       async provideHover(document, position, token) {
         const { answer } = await ask('hover', document, position, {}, token)
@@ -42,21 +44,70 @@ exports.activate = context => {
         if (!answer) throw new Error("This can't be renamed.")
         return range(answer)
       },
-      async provideRenameEdits(document, position, name, token) {
-        const { answer } = await ask('rename', document, position, { name }, token)
-        const change = new vscode.WorkspaceEdit()
-        for (const { path, span, text } of answer ?? []) change.replace(vscode.Uri.file(path), range(span), text)
-        return change
-      },
+      provideRenameEdits: rename(ask),
     }))
 }
 
 const range = ({ start, end }) => new vscode.Range(start.line, start.character, end.line, end.character)
 const location = ({ path, span }) => new vscode.Location(vscode.Uri.file(path), range(span))
 
+const rename = ask => async (document, position, name, token) => {
+  const { answer } = await ask('rename', document, position, { name }, token)
+  const change = new vscode.WorkspaceEdit()
+  for (const { path, span, text } of answer ?? []) change.replace(vscode.Uri.file(path), range(span), text)
+  return change
+}
+
+/**
+ * Lets names in C# files be found and changed in .csjsx files too. The C# extension only knows the C# that they are turned into.
+ */
+function shareNames(ask, server) {
+  const isGenerated = uri => uri.scheme === 'roslyn-source-generated' && uri.query.includes('Norrsken.Glimt.Generator')
+  const find = async (kind, document, position, token) => {
+    const [found, { answer }] = await Promise.all([
+      server.send(`textDocument/${kind}`, {
+        textDocument: { uri: document.uri.toString() },
+        position: { line: position.line, character: position.character },
+        context: { includeDeclaration: true },
+      }, token),
+      ask(kind, document, position, {}, token).catch(() => ({})),
+    ])
+    const places = [found ?? []].flat().map(({ uri, range: span }) => new vscode.Location(vscode.Uri.parse(uri, true), range(span)))
+    return answer
+      ? [...places.filter(p => !isGenerated(p.uri)), ...answer.filter(p => p.path.endsWith('.csjsx')).map(location)]
+      : places
+  }
+
+  // VS Code shows what all providers find, unless one of them is exclusive. This one asks the C# server itself.
+  const alone = { ...codeFiles, exclusive: true }
+  let providers
+  const register = () => {
+    providers?.dispose()
+    providers = vscode.Disposable.from(
+      vscode.languages.registerDefinitionProvider(alone, {
+        provideDefinition: (document, position, token) => find('definition', document, position, token),
+      }),
+      vscode.languages.registerReferenceProvider(alone, {
+        provideReferences: (document, position, _, token) => find('references', document, position, token),
+      }),
+      // VS Code asks the last one first. The C# extension gets the names that no .csjsx file has.
+      vscode.languages.registerRenameProvider(codeFiles, {
+        async prepareRename(document, position, token) {
+          const { answer } = await ask('name', document, position, {}, token).catch(() => ({}))
+          return answer && range(answer)
+        },
+        provideRenameEdits: rename(ask),
+      }))
+  }
+
+  server.onStart(register)
+  return { dispose: () => providers?.dispose() }
+}
+
 /** The server that the C# extension has started. */
 function createServer(context, log) {
   const extension = context.asAbsolutePath('server/Norrsken.Glimt.Editor.dll')
+  const started = new vscode.EventEmitter()
   let ready
 
   // Without a token, vscode-languageclient takes undefined for one more parameter.
@@ -76,42 +127,53 @@ function createServer(context, log) {
     try {
       answer = await send('server/_vs_activateExtension', { assemblyFilePath: extension })
     } catch (error) {
-      if (/already registered/.test(error.message)) return
-      throw error
+      if (!/already registered/.test(error.message)) throw error
     }
 
-    if (!answer.workspaceMessageHandlers?.includes(handler)) {
+    if (answer && !answer.workspaceMessageHandlers?.includes(handler)) {
       log.warn(JSON.stringify(answer))
       throw new Error('Needs a later version of the C# extension.')
     }
 
-    log.info('Norrsken.Glimt.Editor runs in the C# server.')
+    if (answer) log.info('Norrsken.Glimt.Editor runs in the C# server.')
+    started.fire()
+  }
+
+  /** Waits until the server can answer. */
+  const connect = async () => {
+    const current = ready ??= start()
+    try {
+      await current
+    } catch (error) {
+      if (ready === current) ready = undefined
+      throw error
+    }
   }
 
   const askOnce = async (question, token) => {
-    await (ready ??= start())
     const { response, extensionException } = await send(
       'workspace/_vs_dispatchExtensionMessage', { messageName: handler, message: JSON.stringify(question) }, token)
-    if (extensionException) throw new Error(extensionException.Message ?? extensionException.message ?? JSON.stringify(extensionException))
+    if (extensionException) throw new Error(extensionException.Message ?? JSON.stringify(extensionException))
     return typeof response === 'string' ? JSON.parse(response) : response
   }
 
   return {
+    send,
+    connect,
+    onStart: started.event,
+
     /** Gives { isLoaded, answer }. It isn't loaded when the server doesn't have the project with the file, which it may get. */
     async ask(question, token) {
-      const started = ready
+      await connect()
+      const current = ready
       try {
         return await askOnce(question, token)
       } catch (error) {
         if (token?.isCancellationRequested) return {}
         log.warn(`${question.kind}: ${error.message}`)
-        if (!started) {
-          ready = undefined
-          throw error
-        }
-
         // It may be another server than the last time.
-        if (ready === started) ready = undefined
+        if (ready === current) ready = undefined
+        await connect()
         return askOnce(question, token)
       }
     },
@@ -119,7 +181,10 @@ function createServer(context, log) {
     /** Calls back when the server has started or has loaded the projects. */
     async onChange(callback) {
       const { experimental } = await vscode.extensions.getExtension(csharpId)?.activate() ?? {}
-      const listener = experimental?.languageServerEvents?.onServerStateChange?.(callback)
+      const listener = experimental?.languageServerEvents?.onServerStateChange?.(() => {
+        ready = undefined
+        callback()
+      })
       if (listener) context.subscriptions.push(listener)
     },
   }
@@ -141,6 +206,7 @@ function checkProblems(ask, server, problems, status, log) {
     isChanged = false
     let next = 0
     try {
+      await server.connect()
       const active = vscode.window.activeTextEditor?.document
       const open = vscode.workspace.textDocuments.filter(d => vscode.languages.match(files, d))
       say('C# JSX')
@@ -159,7 +225,7 @@ function checkProblems(ask, server, problems, status, log) {
       if (waits > 40) say('C# JSX: only colors', 'The C# server has no project with this file.', severity.Warning)
       else if (waits > 0) say('C# JSX', 'Waiting for the C# server to load the project.', severity.Information, true)
     } catch (error) {
-      log.error(error)
+      if (status.detail !== error.message) log.error(error)
       say('C# JSX: only colors', error.message, severity.Warning)
       next = 10000
     }
