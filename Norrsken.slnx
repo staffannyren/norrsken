@@ -6,6 +6,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Norrsken.AspNetCore/Norrsken.AspNetCore.csproj" />
+    <Project Path="src/Norrsken.Glimt.Editor/Norrsken.Glimt.Editor.csproj" />
     <Project Path="src/Norrsken.Glimt.Generator/Norrsken.Glimt.Generator.csproj" />
     <Project Path="src/Norrsken.Glimt.Headless/Norrsken.Glimt.Headless.csproj" />
     <Project Path="src/Norrsken.Glimt/Norrsken.Glimt.csproj" />
@@ -14,6 +15,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Browser.Tests/Browser.Tests.csproj" />
     <Project Path="tests/Glimt.App/Glimt.App.csproj" />
+    <Project Path="tests/Norrsken.Glimt.Editor.Tests/Norrsken.Glimt.Editor.Tests.csproj" />
     <Project Path="tests/Norrsken.Glimt.Tests/Norrsken.Glimt.Tests.csproj" />
     <Project Path="tests/Norrsken.Tests/Norrsken.Tests.csproj" />
   </Folder>

@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- See Norrsken.Glimt.Editor.csproj. -->
+    <NoWarn>$(NoWarn);RSEXPERIMENTAL008;NU1608</NoWarn>
+    <LanguageServer>roslyn-language-server.$(NETCoreSdkPortableRuntimeIdentifier)</LanguageServer>
+    <LanguageServerVersion>5.13.0-1.26514.10</LanguageServerVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Features" Version="5.12.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Common" Version="5.13.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.13.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.Common" Version="5.13.0" />
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <!-- The server that the C# extension for VS Code has in it, as a tool. -->
+    <PackageDownload Include="$(LanguageServer)" Version="[$(LanguageServerVersion)]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Norrsken.Glimt\Norrsken.Glimt.csproj" />
+    <ProjectReference Include="..\..\src\Norrsken.Glimt.Editor\Norrsken.Glimt.Editor.csproj" />
+    <!-- The server opens it as it is on disk, and it has to be restored. -->
+    <ProjectReference Include="..\Glimt.App\Glimt.App.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <Target Name="FindLanguageServer" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <AssemblyMetadata Include="LanguageServer" Value="$(NuGetPackageRoot)$(LanguageServer.ToLowerInvariant())/$(LanguageServerVersion)/tools" />
+    </ItemGroup>
+  </Target>
+
+</Project>

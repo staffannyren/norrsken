@@ -76,16 +76,28 @@ Sidan ändras i webbläsaren när du sparar.
 
 Utan `npm run dev` används det senaste bygget.
 
-### Färger i editorn
+### I editorn
 
-Mappen `src/csjsx` färgar `.csjsx`-filer, både C#-koden och markupen.
+I mappen `src/csjsx` finns ett tillägg till VS Code för `.csjsx`-filer. Det ger färger, förslag, felmarkeringar medan du
+skriver, hovringstext, *Go to Definition*, *Find All References* och *Rename Symbol*, i både C#-koden och markupen.
 
-- **VS Code:** kör `npx @vscode/vsce package --skip-license` i `src/csjsx` och sedan `code --install-extension csjsx-0.0.0.vsix`.
-- **Visual Studio:** kopiera `csjsx.tmLanguage.json` till `%userprofile%\.vs\Extensions\csjsx\Syntaxes`. Skapa mapparna om de
-  saknas, och öppna filen på nytt.
+Du behöver .NET 10 SDK, och C#-tillägget från Microsoft i version 11.9 eller senare. Kör sedan i `src/csjsx`:
 
-Det är bara färger. Förslag, felmarkeringar och att hoppa till en definition fungerar inte i `.csjsx` än, så felen ser du när
-`dotnet watch` eller `dotnet build` kör.
+```sh
+npx @vscode/vsce package --skip-license
+code --install-extension csjsx-0.0.0.vsix
+```
+
+Statusraden visar varför om det bara blir färger: håll pekaren över `{}` bredvid *C# JSX*. Mer står i *Output* under *C# JSX*.
+
+Det här fungerar inte än:
+
+- *Rename Symbol* och *Find All References* i en `.cs`-fil når inte `.csjsx`-filerna. Börja i en `.csjsx`-fil i stället, så
+  kommer båda sorterna med.
+- Snabbkorrigeringar, hjälp med parametrar i metodanrop och formatering.
+
+I Visual Studio blir det bara färger. Kopiera `csjsx.tmLanguage.json` till `%userprofile%\.vs\Extensions\csjsx\Syntaxes`.
+Skapa mapparna om de saknas, och öppna filen på nytt.
 
 ## Headless komponenter
 
@@ -232,7 +244,7 @@ gången. Sätt `CHROMIUM_PATH` om du vill använda en webbläsare som redan är 
 - `src/react` och `src/solid` är npm-paketen `@norrsken/react` och `@norrsken/solid`. En app väljer ett av dem,
   eller Glimt.
 - `src/Norrsken.Glimt` och `src/Norrsken.Glimt.Generator` är tillsammans Glimt. Koden för webbläsaren ligger i mappen `client`.
-- `src/csjsx` ger färger åt `.csjsx`-filer i VS Code och Visual Studio.
+- `src/csjsx` är tillägget till VS Code. Svaren i `.csjsx`-filer kommer från `src/Norrsken.Glimt.Editor`.
 - `src/headless` är npm-paketet `@norrsken/headless`, och `src/Norrsken.Glimt.Headless` är detsamma för Glimt.
 - `src/core` är det som npm-paketen har gemensamt: Vite-tillägget och det lilla som V8 saknar.
 
@@ -288,6 +300,14 @@ Komponenter från npm fungerar inte i Glimt. Använd React eller SolidJS för si
 
 Färgerna i editorn finns i `src/csjsx/csjsx.tmLanguage.json`. De lägger till markup i de färgregler för C# som editorn redan har.
 Vad som är markup bestäms även i `JsxLowering.cs`, så ändra de två tillsammans. Ett test jämför dem.
+
+Förslag, fel och namn i editorn kommer från Roslyn. C#-tillägget har redan startat en server med projektet i, och tillägget i
+`src/csjsx` ber den att ladda `Norrsken.Glimt.Editor`. Där görs `.csjsx`-filerna om till C# med samma `JsxLowering.cs` som i
+bygget. Den håller reda på varifrån varje tecken kommer, så att en fråga om en plats i filen blir en fråga om samma plats i
+C#-koden. Elementen i HTML kommer från VS Codes eget stöd för HTML.
+
+Vägen in i servern är öppen för andra tillägg men märkt som experimentell, så Microsoft kan ändra den. Ett test startar samma
+server och frågar den på samma sätt. NuGet laddar ner den, cirka 65 MB, första gången du bygger testerna.
 
 Klasser som bara gäller ibland skriver du som `class:active={villkor}`.
 

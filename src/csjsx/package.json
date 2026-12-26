@@ -1,7 +1,7 @@
 {
   "name": "csjsx",
   "displayName": "C# JSX",
-  "description": "Colors for .csjsx files, which are C# with markup.",
+  "description": "Colors, suggestions, errors and names in .csjsx files, which are C# with markup.",
   "version": "0.0.0",
   "publisher": "norrsken",
   "private": true,
@@ -15,6 +15,21 @@
     "vscode": "^1.75.0"
   },
   "categories": ["Programming Languages"],
+  "main": "./extension.js",
+  "files": ["extension.js", "server", "*.json"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Only colors, since the C# extension doesn't run there."
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "Only colors, since the C# server needs files on disk."
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "dotnet publish ../Norrsken.Glimt.Editor --output server"
+  },
   "contributes": {
     "languages": [
       {
