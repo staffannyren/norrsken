@@ -240,6 +240,8 @@ internal static class Library
         ["TimeSpan.FromMinutes(Double)"] = $"net.span($0, {TicksPerMinute})",
         ["TimeSpan.FromSeconds(Int64)"] = $"($0 * {TicksPerSecond}n)",
         ["TimeSpan.FromSeconds(Double)"] = $"net.span($0, {TicksPerSecond})",
+        ["TimeSpan.FromMilliseconds(Int64)"] = $"($0 * {TicksPerMillisecond}n)",
+        ["TimeSpan.FromMilliseconds(Double)"] = $"net.span($0, {TicksPerMillisecond})",
         ["Guid.Empty"] = "\"00000000-0000-0000-0000-000000000000\"",
 
         // Values that may be missing.
@@ -249,6 +251,13 @@ internal static class Library
         ["Nullable.GetValueOrDefault(T)"] = "($0 ?? $1)",
 
         ["Exception.Message"] = "$0.message",
+
+        // Waiting. A Task is a promise.
+        ["Task.CompletedTask"] = "undefined",
+        ["Task.FromResult"] = "$0",
+        ["Task.Delay(Int32)"] = "net.delay($0)",
+        ["Task.Delay(TimeSpan)"] = $"net.delay(Number($0) / {TicksPerMillisecond})",
+        ["Task.WhenAll"] = "net.whenAll($0)",
 
         // Collections.
         ["Array.Length"] = "$0.length",

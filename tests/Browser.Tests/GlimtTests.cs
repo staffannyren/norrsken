@@ -24,6 +24,7 @@ public sealed class GlimtTests(BrowserFixture fixture)
     [InlineData("Cases", "/cases")]
     [InlineData("Cases", "/table?rows=30")]
     [InlineData("Cases", "/changes")]
+    [InlineData("Cases", "/waiting")]
     [InlineData("Glimt", "/components")]
     public async Task The_browser_makes_the_same_page_as_the_server(string app, string url)
     {
@@ -69,6 +70,63 @@ public sealed class GlimtTests(BrowserFixture fixture)
 
         await Assertions.Expect(page.GetByRole(AriaRole.Button)).ToHaveTextAsync("Clicked 1 times");
         await Assertions.Expect(page.GetByText("classes")).ToHaveClassAsync("one $two active a-b");
+        Assert.Empty(problems);
+    }
+
+    [Fact]
+    public async Task An_event_can_wait_and_show_that_it_does()
+    {
+        await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps["Cases"] });
+        var (page, _) = await Open(context, "/waiting");
+        var answer = new TaskCompletionSource();
+        await page.RouteAsync("**/search?*", async route =>
+        {
+            await answer.Task;
+            await route.ContinueAsync();
+        });
+        var button = page.GetByRole(AriaRole.Button, new() { Name = "Good" });
+
+        await button.ClickAsync();
+        await Assertions.Expect(page.Locator("#busy")).ToHaveTextAsync("Searching");
+        await Assertions.Expect(button).ToBeDisabledAsync();
+        answer.SetResult();
+
+        await Assertions.Expect(page.Locator("#found")).ToHaveTextAsync("Found one");
+        await Assertions.Expect(page.Locator("#busy")).ToHaveTextAsync("Ready");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Bad" }).ClickAsync();
+        await Assertions.Expect(page.Locator("#error")).ToHaveTextAsync("Status 500");
+        await Assertions.Expect(page.Locator("#found")).ToHaveTextAsync("None");
+        await Assertions.Expect(button).ToBeEnabledAsync();
+    }
+
+    [Fact]
+    public async Task An_old_answer_can_be_ignored_and_a_field_read_after_waiting()
+    {
+        await using var context = await fixture.Browser.NewContextAsync(new() { BaseURL = fixture.Apps["Cases"] });
+        var (page, problems) = await Open(context, "/waiting");
+        var (first, isAnswered) = (new TaskCompletionSource(), new TaskCompletionSource());
+        await page.RouteAsync("**/search?text=a", async route =>
+        {
+            await first.Task;
+            await route.ContinueAsync();
+        });
+        page.Response += (_, response) =>
+        {
+            if (response.Url.EndsWith("text=a"))
+            {
+                isAnswered.SetResult();
+            }
+        };
+
+        await page.GetByLabel("Typed").FillAsync("a");
+        await page.GetByLabel("Typed").FillAsync("ab");
+        await Assertions.Expect(page.Locator("#newest")).ToHaveTextAsync("Found ab");
+        first.SetResult();
+        await isAnswered.Task;
+        await page.EvaluateAsync("() => new Promise(done => setTimeout(done, 100))");
+
+        await Assertions.Expect(page.Locator("#newest")).ToHaveTextAsync("Found ab");
+        await Assertions.Expect(page.Locator("#delayed")).ToHaveTextAsync("ab");
         Assert.Empty(problems);
     }
 

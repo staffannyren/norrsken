@@ -167,7 +167,7 @@ internal sealed class Translator(Compilation compilation, IReadOnlyDictionary<st
             return $"'{method.Name}' is virtual, which isn't supported in pages.";
         }
 
-        return method.IsAsync ? $"'{method.Name}' is async, which isn't supported in pages." : null;
+        return null;
     }
 
     private void Method(IMethodSymbol method, string name)
@@ -197,13 +197,10 @@ internal sealed class Translator(Compilation compilation, IReadOnlyDictionary<st
         }
 
         var function = new FunctionTranslator(this, method);
-        var parameters = method.Parameters.Select(function.Declare).ToList();
-        if (!method.IsStatic)
-        {
-            parameters.Insert(0, "self");
-        }
-
-        Emit($"function {name}({string.Join(", ", parameters)}) {{\n{function.Body(body)}}}\n");
+        function.Declare(method.Parameters);
+        var written = function.Body(body);
+        var self = method.IsStatic ? "" : method.Parameters.Length == 0 ? "self" : "self, ";
+        Emit($"{FunctionTranslator.Async(method)}function {name}({self}{function.Parameters(method)}) {{\n{written}}}\n");
     }
 
     public IOperation? Operation(SyntaxNode syntax)

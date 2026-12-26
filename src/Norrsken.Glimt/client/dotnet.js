@@ -525,6 +525,22 @@ export const lift = (a, b, combine) => a == null || b == null ? null : combine(a
 export const liftTest = (a, b, test) => a != null && b != null && test(a, b)
 export const notNull = value => value ?? fail('InvalidOperationException', 'Nullable object must have a value.')
 export const noMatch = () => fail('SwitchExpressionException', 'Non-exhaustive switch expression failed to match its input.')
+export const delay = milliseconds => new Promise(done => setTimeout(done, milliseconds))
+
+/** Waits for all of them, also when one fails. Then it is the first error that counts. */
+export async function whenAll(tasks) {
+  const errors = []
+  const results = await Promise.all(Array.from(tasks, async task => {
+    try {
+      return await task
+    } catch (error) {
+      errors.push(error)
+    }
+  }))
+  if (errors.length > 0) throw errors[0]
+  return results
+}
+
 export const raise = error => { throw error }
 export const error = (type, message) => Object.assign(new Error(message ?? `Exception of type '${type}' was thrown.`), { name: type })
 

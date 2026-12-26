@@ -63,6 +63,20 @@ public class GlimtGeneratorTests
     }
 
     [Fact]
+    public void A_page_can_not_wait_while_it_is_rendered()
+    {
+        var page = Page.Replace("=> <p>{model.Name}</p>;", """
+            { Load(); return <p onclick={() => Load()}>{model.Name}</p>; }
+            static async System.Threading.Tasks.Task Load() => await System.Threading.Tasks.Task.Delay(1);
+            """);
+
+        var error = Assert.Single(Run(page, Model).Diagnostics);
+
+        Assert.Equal("'Load' is async, and a page can't wait while it is rendered. Call it in an event or in Effect.", error.GetMessage());
+        Assert.Equal(1, error.Location.GetLineSpan().StartLinePosition.Line);
+    }
+
+    [Fact]
     public void Code_that_does_not_compile_is_left_to_the_compiler() =>
         Assert.Empty(Run(Page.Replace("model.Name", "model.Nmae"), Model).Diagnostics);
 

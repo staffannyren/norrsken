@@ -208,6 +208,49 @@ public class TranslatorTests
                     try { return text + (text.Length > 0 ? text : throw new ArgumentException("x")); } finally { text = ""; }
                 }
 
+                public static string NamedError()
+                {
+                    var error = new Todo();
+                    try { throw new InvalidOperationException("bad"); } catch (Exception e) { error.Text = e.Message; }
+                    try { try { throw new InvalidOperationException("worse"); } catch { error.Text += "!"; throw; } }
+                    catch (Exception e) { error.Text += e.Message; }
+                    return error.Text;
+                }
+
+                public static async Task<string> Waiting()
+                {
+                    var log = "";
+                    async Task<int> Double(int n) { await Task.Delay(1); return n * 2; }
+                    async Task<int> Logged(int n) { log += n; var twice = await Double(n); log += "-"; return twice; }
+                    Func<int, Task<int>> next = async n => await Logged(n) + 1;
+                    Func<Task> nothing = async () => { };
+                    var sum = 1;
+                    sum += await next(2);
+                    await nothing();
+                    await Task.CompletedTask;
+                    _ = Double(0);
+                    await Task.Delay(TimeSpan.FromMilliseconds(1.5) + TimeSpan.FromMilliseconds(2));
+                    var all = await Task.WhenAll(new[] { 3, 4 }.Select(Double));
+                    var both = await Task.WhenAll(Double(5), Task.FromResult(6));
+                    var last = await Logged(7) is var x and > 10 ? x : 0;
+                    return $"{log} {sum} {string.Join(",", all)} {both[0] + both[1]} {last}";
+                }
+
+                public static async Task<string> WaitingForErrors()
+                {
+                    var text = "";
+                    async Task Fail(string message, Task before)
+                    {
+                        try { await before; } catch { }
+                        await Task.Delay(1);
+                        throw new InvalidOperationException(message);
+                    }
+                    try { await Fail("one", Task.CompletedTask); text += "never"; } catch (Exception e) { text += e.Message; } finally { text += "!"; }
+                    var first = Fail("two", Task.CompletedTask);
+                    try { await Task.WhenAll(Fail("three", first), first); } catch (Exception e) { text += e.Message; }
+                    return text;
+                }
+
                 public static string Patterns()
                 {
                     var text = "";
@@ -259,7 +302,8 @@ public class TranslatorTests
     [InlineData("new System.Net.Http.HttpClient()", "'HttpClient' can't be used in a page. Get the data in the endpoint, and send it in the view model.")]
     [InlineData("DateTime.Now.Year", "'DateTime.Now' can't be used in a page. The time is not the same on the server and in the browser. Send it in the view model.")]
     [InlineData("System.Text.RegularExpressions.Regex.IsMatch(\"a\", \"b\")", "'System.Text.RegularExpressions.Regex.IsMatch(string, string)' isn't available in the browser.")]
-    [InlineData("new Func<Task>(async () => await Task.Delay(1))", "An async function isn't supported in pages.")]
+    [InlineData("Task.FromResult(1).Result", "'System.Threading.Tasks.Task<TResult>.Result' isn't available in the browser.")]
+    [InlineData("new Func<IAsyncEnumerable<int>, Task>(async items => { await foreach (var item in items) { } })", "await foreach isn't supported in pages.")]
     [InlineData("Environment.MachineName", "'System.Environment.MachineName' isn't available in the browser.")]
     [InlineData("Count++", "'Count' is shared by all visitors on the server. Use a signal, or make it readonly.")]
     [InlineData("1.5.ToString(\"E3\")", "The format \"E3\" isn't supported for 'double' in a page.")]

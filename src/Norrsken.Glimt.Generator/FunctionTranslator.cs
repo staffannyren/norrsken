@@ -23,12 +23,22 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
     private readonly Stack<string> _instances = new();
     /// <summary>Where a break goes: null for a loop, and a label for a switch.</summary>
     private readonly Stack<(ILabelSymbol Exit, string? Label)> _exits = new();
+    /// <summary>Events whose element is needed after an await. The browser has forgotten it by then.</summary>
+    private readonly HashSet<IParameterSymbol> _kept = new(SymbolEqualityComparer.Default);
     private List<string> _declared = [];
     private StringBuilder _output = new();
     private int _depth = 1;
     private int _temporaries;
 
     // ---- Names
+
+    public void Declare(ImmutableArray<IParameterSymbol> parameters)
+    {
+        foreach (var parameter in parameters)
+        {
+            Declare(parameter);
+        }
+    }
 
     /// <summary>A name for a local variable or a parameter. Two never have the same in a method.</summary>
     public string Declare(ISymbol symbol)
@@ -42,6 +52,10 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
 
         return _names[symbol] = name;
     }
+
+    /// <summary>What is between the parentheses of a function, when what is in it has been translated.</summary>
+    public string Parameters(IMethodSymbol function) => string.Join(", ",
+        function.Parameters.Select(Name).Concat(function.Parameters.Where(_kept.Contains).Select(p => $"{Name(p)}$target = {Name(p)}.currentTarget")));
 
     private string Name(ISymbol symbol) => _names.TryGetValue(symbol, out var name) ? name : Declare(symbol);
 
@@ -196,16 +210,18 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
                 Line("}");
                 break;
             case ILocalFunctionOperation { Body: not null } function:
-                if (function.Symbol.IsAsync || function.Symbol.Parameters.Any(p => p.RefKind != RefKind.None))
+                if (function.Symbol.Parameters.Any(p => p.RefKind != RefKind.None))
                 {
                     Unsupported(function, $"The function '{function.Symbol.Name}'");
                     break;
                 }
 
-                Line($"function {Name(function.Symbol)}({string.Join(", ", function.Symbol.Parameters.Select(Declare))}) {{");
+                Declare(function.Symbol.Parameters);
                 _depth++;
-                _output.Append(Body(function.Body));
+                var body = Body(function.Body);
                 _depth--;
+                Line($"{Async(function.Symbol)}function {Name(function.Symbol)}({Parameters(function.Symbol)}) {{");
+                _output.Append(body);
                 Line("}");
                 break;
             case IForEachLoopOperation loop:
@@ -244,7 +260,7 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
                 Line($"throw {Expression(error.Exception)};");
                 break;
             case IThrowOperation:
-                Line("throw error;");
+                Line("throw error$;");
                 break;
             case ITryOperation attempt:
                 Try(attempt);
@@ -355,11 +371,12 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
                 Unsupported(handler, "Catching anything but Exception");
             }
 
-            Line("} catch (error) {");
+            // The dollar sign keeps it apart from what the page calls error.
+            Line("} catch (error$) {");
             _depth++;
             if (handler.ExceptionDeclarationOrExpression is IVariableDeclaratorOperation variable)
             {
-                Line($"let {Name(variable.Symbol)} = error;");
+                Line($"let {Name(variable.Symbol)} = error$;");
             }
 
             _depth--;
@@ -490,8 +507,8 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
                 return Expression(parentheses.Operand);
             case IArgumentOperation argument:
                 return Expression(argument.Value);
-            case IAwaitOperation:
-                return Unsupported(operation, "await");
+            case IAwaitOperation wait:
+                return $"(await {Expression(wait.Operation)})";
             case IInvalidOperation:
                 translator.HasInvalidCode = true;
                 return "undefined";
@@ -542,18 +559,13 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
 
     private string Function(IAnonymousFunctionOperation function)
     {
-        if (function.Symbol.IsAsync)
-        {
-            return Unsupported(function, "An async function");
-        }
-
-        var parameters = $"({string.Join(", ", function.Symbol.Parameters.Select(Declare))})";
+        Declare(function.Symbol.Parameters);
         if (function.Body.Operations.Length == 1 && function.Body.Operations[0] is IReturnOperation { ReturnedValue: { } value })
         {
             var declared = _declared;
             _declared = [];
             var code = value.Type?.SpecialType == SpecialType.System_Void ? Effect(value) : Expression(value);
-            code = _declared.Count == 0 ? $"{parameters} => {code}" : $"{parameters} => {{ let {string.Join(", ", _declared)}; return {code}; }}";
+            code = _declared.Count == 0 ? $"{Start()} => {code}" : $"{Start()} => {{ let {string.Join(", ", _declared)}; return {code}; }}";
             _declared = declared;
             return code;
         }
@@ -561,8 +573,12 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
         _depth++;
         var body = Body(function.Body);
         _depth--;
-        return body.Length == 0 ? $"{parameters} => {{}}" : $"{parameters} => {{\n{body}{new string(' ', _depth * 2)}}}";
+        return body.Length == 0 ? $"{Start()} => {{}}" : $"{Start()} => {{\n{body}{new string(' ', _depth * 2)}}}";
+
+        string Start() => $"{Async(function.Symbol)}({Parameters(function.Symbol)})";
     }
+
+    public static string Async(IMethodSymbol function) => function.IsAsync ? "async " : "";
 
     private string MethodGroup(IMethodReferenceOperation reference)
     {
@@ -614,6 +630,12 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
 
         if (Library.Find(property) is { } code)
         {
+            if (reference.Instance is IParameterReferenceOperation { Parameter: var parameter } && code.Contains("$0.currentTarget") && IsInAsync(reference, parameter))
+            {
+                _kept.Add(parameter);
+                return code.Replace("$0.currentTarget", $"{Name(parameter)}$target");
+            }
+
             return Fill(code, [.. Receiver(reference.Instance), .. reference.Arguments.Select(a => Expression(a.Value))], property, reference);
         }
 
@@ -634,6 +656,31 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
         }
 
         return Call(property.GetMethod!, [.. Receiver(reference.Instance), .. reference.Arguments.Select(a => Expression(a.Value))], reference);
+    }
+
+    /// <summary>Whether there is an async function between something and the function that has the parameter, or that is it.</summary>
+    private static bool IsInAsync(IOperation operation, IParameterSymbol parameter)
+    {
+        for (var current = operation.Parent; current is not null; current = current.Parent)
+        {
+            var function = current switch
+            {
+                IAnonymousFunctionOperation lambda => lambda.Symbol,
+                ILocalFunctionOperation local => local.Symbol,
+                _ => null,
+            };
+            if (function is { IsAsync: true })
+            {
+                return true;
+            }
+
+            if (SymbolEqualityComparer.Default.Equals(function, parameter.ContainingSymbol))
+            {
+                return false;
+            }
+        }
+
+        return parameter.ContainingSymbol is IMethodSymbol { IsAsync: true };
     }
 
     private IEnumerable<string> Receiver(IOperation? instance) => instance is null ? [] : [Expression(instance)];
@@ -766,6 +813,12 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
             return Unsupported(call, $"The {byReference.RefKind.ToString().ToLowerInvariant()} parameter '{byReference.Name}'");
         }
 
+        if (method?.ReturnType.Kind() == Kind.View && target.ReturnType.ContainingNamespace?.ToDisplayString() == "System.Threading.Tasks" && !IsInFunction(call))
+        {
+            Error(call, $"'{target.Name}' is async, and a page can't wait while it is rendered. Call it in an event or in Effect.");
+            return "undefined";
+        }
+
         if (target.ContainingType is { Name: "Enumerable" } && target.Name is "Sum" or "Min" or "Max" or "Average")
         {
             return Statistics(call);
@@ -783,6 +836,21 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
         }
 
         return Prepared(prepare, Call(target, [.. Receiver(call.Instance), .. arguments], call));
+    }
+
+    private static bool IsInFunction(IOperation operation)
+    {
+        while (operation.Parent is { } parent)
+        {
+            if (parent is IAnonymousFunctionOperation or ILocalFunctionOperation)
+            {
+                return true;
+            }
+
+            operation = parent;
+        }
+
+        return false;
     }
 
     private static string Prepared(string prepare, string code) => prepare.Length == 0 ? code : $"({prepare}{code})";

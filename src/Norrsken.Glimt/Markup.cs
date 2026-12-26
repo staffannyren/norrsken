@@ -54,4 +54,12 @@ public static class Markup
     /// <summary>What an event handler is turned into.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static object On(Action<DomEvent> handler) => handler;
+
+    /// <summary>What an event handler is turned into.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static object On(Func<Task> handler) => handler;
+
+    /// <summary>What an event handler is turned into.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static object On(Func<DomEvent, Task> handler) => handler;
 }

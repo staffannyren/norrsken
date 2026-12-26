@@ -44,14 +44,21 @@ internal static class Translation
                 return errors.Count > 0
                     ? (method.Name, "", string.Join("\n", errors))
                     : (method.Name,
-                        Try(() => (string)method.Invoke(null, null)!),
-                        Try(() => Convert.ToString(engine.Evaluate($"(() => {{ {script}\nreturn {name}() }})()"))!));
+                        Try(() => Text(method.Invoke(null, null))),
+                        Try(() => Text(engine.Evaluate($"(() => {{ {script}\nreturn {name}() }})()"))));
             })];
         }
         finally
         {
             CultureInfo.CurrentCulture = before;
         }
+
+        static string Text(object? value) => value switch
+        {
+            Task<string> task => task.GetAwaiter().GetResult(),
+            Task<object> promise => Convert.ToString(promise.GetAwaiter().GetResult())!,
+            _ => Convert.ToString(value)!,
+        };
 
         static string Try(Func<string> run)
         {
@@ -85,8 +92,10 @@ internal static class Translation
     {
         using var stream = typeof(View).Assembly.GetManifestResourceStream("dotnet.js")!;
         var library = new StreamReader(stream).ReadToEnd();
-        var names = Regex.Matches(library, @"^export (?:const|let|function\*?) (\w+)", RegexOptions.Multiline).Select(m => m.Groups[1].Value);
-        var engine = new V8ScriptEngine();
+        var names = Regex.Matches(library, @"^export (?:const|let|(?:async )?function\*?) (\w+)", RegexOptions.Multiline).Select(m => m.Groups[1].Value);
+        var engine = new V8ScriptEngine(V8ScriptEngineFlags.EnableTaskPromiseConversion);
+        // V8 has no timers. Nothing here depends on how long they take.
+        engine.Execute("globalThis.setTimeout = run => void Promise.resolve().then(run)");
         engine.Execute($"const net = (() => {{ {Regex.Replace(library, "^export ", "", RegexOptions.Multiline)}\nreturn {{ {string.Join(", ", names)} }} }})()");
 
         using var output = new MemoryStream();

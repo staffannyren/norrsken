@@ -280,12 +280,37 @@ Det här fungerar i en sida:
 - det mesta av LINQ, strängar och `Math`, mönstermatchning, lambdor och lokala funktioner
 - egna klasser och records som inte ärver från någon annan
 - `ToString` och interpolering med format som `N2`, `C`, `P1` och `d MMMM yyyy`
+- `async` och `await` i händelser och i `Effect`, med `Task.Delay` och `Task.WhenAll`
 
 Text blir likadan i webbläsaren som på servern, med serverns `CurrentCulture`. Välj språk med `UseRequestLocalization`.
 
-Annat stoppar bygget med ett fel på raden där det står, till exempel `HttpClient`, `DateTime.Now`, `Regex`, `async` och arv.
+Annat stoppar bygget med ett fel på raden där det står, till exempel `HttpClient`, `DateTime.Now`, `Regex` och arv.
 Hämta data i endpointen. Behöver du något som bara finns i JavaScript märker du en statisk metod med
 `[JavaScript("navigator.language")]`. Servern kör då metodens C#, som ska ge samma svar.
+
+En sådan metod kan returnera en `Task`, och då väntar sidan på den. Så hämtar du text medan sidan är öppen:
+
+```csharp
+var isBusy = Signal(false);
+var answer = Signal("");
+async Task Load()
+{
+    isBusy.Value = true;
+    try { answer.Value = await GetText("/status"); }
+    catch (Exception e) { answer.Value = e.Message; }
+    finally { isBusy.Value = false; }
+}
+…
+<button disabled={isBusy.Value} onclick={Load}>Hämta</button>
+
+[JavaScript("fetch(url).then(r => r.ok ? r.text() : Promise.reject(new Error(`Status ${r.status}`)))")]
+static Task<string> GetText(string url) => throw new NotSupportedException();
+```
+
+- Det gäller bara text. JSON från `fetch` blir inte C#-objekt, för `decimal`, datum och namn ser annorlunda ut där.
+- En sida kan inte vänta medan den renderas. Hämta det som ska synas från början i endpointen.
+- En `Effect` körs om när något ändras som den läste före sitt första `await`. Anropa även `OnCleanup` före det.
+- Svaren kan komma i en annan ordning än frågorna. Sidan `tests/Glimt.App/Pages/Waiting.csjsx` visar hur bara det senaste räknas.
 
 Ett bibliotek kan ha en egen JavaScript-fil, som `[JavaScript]` då kan använda. Märk biblioteket med
 `[assembly: JavaScriptModule("namn")]` och bädda in filen som `namn.js`.

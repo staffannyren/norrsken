@@ -1,0 +1,64 @@
+namespace GlimtApp.Pages;
+
+public static class Waiting
+{
+    public static View Page(WaitingModel model)
+    {
+        var isBusy = Signal(false);
+        var error = Signal("");
+        var found = Signal("");
+        var typed = Signal("");
+        var delayed = Signal("");
+        var newest = Signal("");
+
+        async Task Search(string text)
+        {
+            isBusy.Value = true;
+            error.Value = "";
+            try
+            {
+                found.Value = await Get($"/search?text={text}");
+            }
+            catch (Exception e)
+            {
+                error.Value = e.Message;
+            }
+            finally
+            {
+                isBusy.Value = false;
+            }
+        }
+
+        // Only the newest search counts, whichever comes last.
+        Effect(async () =>
+        {
+            var text = typed.Value;
+            var isOld = false;
+            OnCleanup(() => isOld = true);
+            if (text == "") return;
+            var result = await Get($"/search?text={text}");
+            if (!isOld) newest.Value = result;
+        });
+
+        return <main>
+            <h1>{model.Title}</h1>
+            <button disabled={isBusy.Value} onclick={() => Search("one")}>Good</button>
+            <button onclick={async () => { await Search("bad"); found.Value = "None"; }}>Bad</button>
+            <input id="typed" aria-label="Typed" oninput={async e =>
+            {
+                typed.Value = e.Value;
+                await Task.Delay(1);
+                // The browser has forgotten which field it was by now.
+                delayed.Value = e.Value;
+            }} />
+            <p id="busy">{isBusy.Value ? "Searching" : "Ready"}</p>
+            <p id="found">{found}</p>
+            <p id="error">{error}</p>
+            <p id="delayed">{delayed}</p>
+            <p id="newest">{newest}</p>
+        </main>;
+    }
+
+    [JavaScript("fetch(url).then(r => r.ok ? r.text() : Promise.reject(new Error(`Status ${r.status}`)))")]
+    static Task<string> Get(string url) => throw new NotSupportedException();
+}
