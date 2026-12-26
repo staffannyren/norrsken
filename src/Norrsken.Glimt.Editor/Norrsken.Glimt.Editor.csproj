@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- The way into the language server is experimental. -->
+    <NoWarn>$(NoWarn);RSEXPERIMENTAL008</NoWarn>
+    <!-- There is no Features 5.13 yet, and 5.13 is the first with a way in. -->
+    <NoWarn>$(NoWarn);NU1608</NoWarn>
+  </PropertyGroup>
+
+  <!-- Runs inside Microsoft's C# language server, which has these packages already. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.13.0" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Features" Version="5.12.0" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Norrsken.Glimt.Generator\Norrsken.Glimt.Generator.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Norrsken.Glimt.Editor.Tests" />
+  </ItemGroup>
+
+</Project>

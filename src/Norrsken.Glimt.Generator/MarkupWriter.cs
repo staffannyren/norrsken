@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -10,22 +9,24 @@ namespace Norrsken.Glimt.Generator;
 /// <summary>Writes code and keeps it on the same lines as in the source.</summary>
 internal class LineWriter(int line)
 {
-    private readonly StringBuilder _output = new();
     private int _line = line;
+
+    /// <summary>What is written so far.</summary>
+    public MappedText Output { get; } = new();
 
     public void MoveTo(int line)
     {
-        _output.Append('\n', Math.Max(0, line - _line));
+        Output.Add(new string('\n', Math.Max(0, line - _line)));
         _line = Math.Max(_line, line);
     }
 
-    public void Write(string code)
-    {
-        _output.Append(code);
-        _line += code.Count(c => c == '\n');
-    }
+    public void Write(string code) => Write(new MappedText().Add(code));
 
-    public override string ToString() => _output.ToString();
+    public void Write(MappedText code)
+    {
+        Output.Add(code);
+        _line += code.ToString().Count(c => c == '\n');
+    }
 }
 
 /// <summary>Builds the call for one piece of markup: a lambda for each hole.</summary>
@@ -42,44 +43,47 @@ internal sealed class MarkupWriter : LineWriter
     }
 
     /// <summary>Adds a hole, and returns its number.</summary>
-    public int Hole(int line, string code) => Add(line, $"{Functions}.Show({code})");
+    public int Hole(int line, MappedText code) => Add(line, Call("Show", code));
 
-    public int Event(int line, string code) => Add(line, $"{Functions}.On({code})");
+    public int Event(int line, MappedText code) => Add(line, Call("On", code));
 
-    public int Spread(int line, string code) => Add(line, $"{Functions}.Spread({code})");
+    public int Spread(int line, MappedText code) => Add(line, Call("Spread", code));
 
     /// <summary>Adds a hole for what is in an element.</summary>
-    public int Content(int line, string code) => Add(line, Choice(SyntaxFactory.ParseExpression(code)));
+    public int Content(int line, MappedText code) => Add(line, Choice(code, SyntaxFactory.ParseExpression(code.ToString())));
 
-    public string Finish(int line, Node node)
+    public MappedText Finish(int line, Node node)
     {
         _finished(new(node));
         MoveTo(line);
         Write(")");
-        return ToString();
+        return Output;
     }
 
-    private int Add(int line, string code)
+    private int Add(int line, MappedText code)
     {
         MoveTo(line);
-        Write(", () => " + code);
+        Write(new MappedText().Add(", () => ").Add(code));
         return _holes++;
     }
+
+    private static MappedText Call(string function, MappedText code) => new MappedText().Add($"{Functions}.{function}(").Add(code).Add(")");
 
     /// <summary>
     /// A choice between views gets its condition apart, so that a view isn't made again when the condition is still so.
     /// </summary>
-    private static string Choice(ExpressionSyntax expression)
+    private static MappedText Choice(MappedText code, ExpressionSyntax expression)
     {
-        while (expression is ParenthesizedExpressionSyntax parentheses && parentheses.ToFullString() == parentheses.ToString())
+        while (expression is ParenthesizedExpressionSyntax parentheses && parentheses.FullSpan == parentheses.Span)
         {
             expression = parentheses.Expression;
         }
 
         return expression is ConditionalExpressionSyntax choice && expression.ToString().Contains($"{Functions}.C")
-            ? $"{Functions}.When(() => {choice.Condition.ToFullString()}{Trivia(choice.QuestionToken)}, () => {Choice(choice.WhenTrue)}"
-                + $"{Trivia(choice.ColonToken)}, () => {Choice(choice.WhenFalse)})"
-            : $"{Functions}.Show({expression.ToFullString()})";
+            ? new MappedText().Add($"{Functions}.When(() => ").Add(code.Slice(choice.Condition.FullSpan)).Add(Trivia(choice.QuestionToken))
+                .Add(", () => ").Add(Choice(code, choice.WhenTrue)).Add(Trivia(choice.ColonToken))
+                .Add(", () => ").Add(Choice(code, choice.WhenFalse)).Add(")")
+            : Call("Show", code.Slice(expression.FullSpan));
 
         // Line breaks and comments.
         static string Trivia(SyntaxToken token) => token.LeadingTrivia.ToFullString() + token.TrailingTrivia.ToFullString();

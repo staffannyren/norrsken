@@ -62,3 +62,6 @@ dist/
 
 # Editor extension
 *.vsix
+
+# The part of the editor extension that runs in the C# server
+src/csjsx/server/
