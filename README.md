@@ -76,6 +76,17 @@ Sidan ändras i webbläsaren när du sparar.
 
 Utan `npm run dev` används det senaste bygget.
 
+### Färger i editorn
+
+Mappen `src/csjsx` färgar `.csjsx`-filer, både C#-koden och markupen.
+
+- **VS Code:** kör `npx @vscode/vsce package --skip-license` i `src/csjsx` och sedan `code --install-extension csjsx-0.0.0.vsix`.
+- **Visual Studio:** kopiera `csjsx.tmLanguage.json` till `%userprofile%\.vs\Extensions\csjsx\Syntaxes`. Skapa mapparna om de
+  saknas, och öppna filen på nytt.
+
+Det är bara färger. Förslag, felmarkeringar och att hoppa till en definition fungerar inte i `.csjsx` än, så felen ser du när
+`dotnet watch` eller `dotnet build` kör.
+
 ## Headless komponenter
 
 Biblioteket Headless har det svåra i vanliga komponenter: tangentbord, fokus och det som skärmläsare behöver. Du skriver
@@ -221,6 +232,7 @@ gången. Sätt `CHROMIUM_PATH` om du vill använda en webbläsare som redan är 
 - `src/react` och `src/solid` är npm-paketen `@norrsken/react` och `@norrsken/solid`. En app väljer ett av dem,
   eller Glimt.
 - `src/Norrsken.Glimt` och `src/Norrsken.Glimt.Generator` är tillsammans Glimt. Koden för webbläsaren ligger i mappen `client`.
+- `src/csjsx` ger färger åt `.csjsx`-filer i VS Code och Visual Studio.
 - `src/headless` är npm-paketet `@norrsken/headless`, och `src/Norrsken.Glimt.Headless` är detsamma för Glimt.
 - `src/core` är det som npm-paketen har gemensamt: Vite-tillägget och det lilla som V8 saknar.
 
@@ -272,8 +284,10 @@ Ett bibliotek kan ha en egen JavaScript-fil, som `[JavaScript]` då kan använda
 Klick som görs innan sidan är redo sparas av ett litet skript i sidans `<head>` och körs sedan. Om en Content Security
 Policy stoppar skript i sidan går de klicken förlorade, men sidan fungerar.
 
-Komponenter från npm fungerar inte i Glimt. Använd React eller SolidJS för sidor som behöver dem. Editorer förstår ännu inte
-`.csjsx`.
+Komponenter från npm fungerar inte i Glimt. Använd React eller SolidJS för sidor som behöver dem.
+
+Färgerna i editorn finns i `src/csjsx/csjsx.tmLanguage.json`. De lägger till markup i de färgregler för C# som editorn redan har.
+Vad som är markup bestäms även i `JsxLowering.cs`, så ändra de två tillsammans. Ett test jämför dem.
 
 Klasser som bara gäller ibland skriver du som `class:active={villkor}`.
 
