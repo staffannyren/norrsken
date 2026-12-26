@@ -46,6 +46,8 @@ internal sealed class MarkupWriter : LineWriter
 
     public int Event(int line, string code) => Add(line, $"{Functions}.On({code})");
 
+    public int Spread(int line, string code) => Add(line, $"{Functions}.Spread({code})");
+
     /// <summary>Adds a hole for what is in an element.</summary>
     public int Content(int line, string code) => Add(line, Choice(SyntaxFactory.ParseExpression(code)));
 

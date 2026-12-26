@@ -43,6 +43,10 @@ public static class Markup
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static object? Show(object? value) => value;
 
+    /// <summary>What <c>{...attributes}</c> is turned into.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static object? Spread(Attributes? attributes) => attributes;
+
     /// <summary>What an event handler is turned into.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static object On(Action handler) => handler;

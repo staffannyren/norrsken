@@ -617,6 +617,11 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
             return Fill(code, [.. Receiver(reference.Instance), .. reference.Arguments.Select(a => Expression(a.Value))], property, reference);
         }
 
+        if (Translator.OwnJavaScript(property) is not null)
+        {
+            return Call(property.GetMethod!, [.. Receiver(reference.Instance)], reference);
+        }
+
         if (property.ContainingType.IsAnonymousType || (!property.IsStatic && !property.IsIndexer && property.ContainingType.Kind() == Kind.Object && property.IsData()))
         {
             translator.Use(property);
@@ -724,6 +729,8 @@ internal sealed class FunctionTranslator(Translator translator, IMethodSymbol? m
         {
             case "Show" when target.ContainingType.ToDisplayString() == "Norrsken.Glimt.Markup":
                 return Shown(call.Arguments[0].Value);
+            case "Spread" when target.ContainingType.ToDisplayString() == "Norrsken.Glimt.Markup":
+                return Expression(call.Arguments[0].Value);
             case "Create" when target.ContainingType.ToDisplayString() == "Norrsken.Glimt.Markup":
                 var template = call.Arguments[0].Value is IInvocationOperation view ? translator.Template(view.TargetMethod) : null;
                 var holes = ((IArrayCreationOperation)call.Arguments[1].Value).Initializer!.ElementValues;

@@ -76,6 +76,85 @@ Sidan ändras i webbläsaren när du sparar.
 
 Utan `npm run dev` används det senaste bygget.
 
+## Headless komponenter
+
+Biblioteket Headless har det svåra i vanliga komponenter: tangentbord, fokus och det som skärmläsare behöver. Du skriver
+markupen och CSS:en själv. Det är samma bibliotek i React, SolidJS och C#, och i Glimt skriver servern HTML:en utan JavaScript.
+
+Varje komponent är ett objekt med attribut och händelser för sina delar, som du sprider ut på egna element.
+
+```tsx
+// React
+import { useMenu } from '@norrsken/headless/react'
+
+const menu = useMenu()
+<button {...menu.button}>Mer</button>
+<div {...menu.list}>
+  <button {...menu.item()} onClick={copy}>Kopiera</button>
+  <button {...menu.item()} onClick={print}>Skriv ut</button>
+</div>
+```
+
+```csharp
+// Glimt
+var menu = Headless.Menu();
+<button {...menu.Button}>Mer</button>
+<div {...menu.List}>
+    <button {...menu.Item()} onclick={Copy}>Kopiera</button>
+    <button {...menu.Item()} onclick={Print}>Skriv ut</button>
+</div>
+```
+
+I SolidJS heter funktionen `createMenu` och finns i `@norrsken/headless/solid`. Resten är likadant.
+
+| Komponent | Delar | För |
+| --- | --- | --- |
+| `Menu` | `button`, `list`, `item()` | en knapp med saker att göra |
+| `Listbox` | `label`, `button`, `list`, `option(värde)` | att välja ett värde i en lista, som `<select>` |
+| `Combobox` | `label`, `input`, `button`, `list`, `option(värde)` | att söka bland värden. Visa de som passar med `query` |
+| `Dialog` | `openButton`, `element`, `title`, `description`, `closeButton` | en dialog, eller en fråga med `isAlert` |
+| `Popover` | `button`, `panel` | något som öppnas bredvid en knapp |
+| `Tooltip` | `trigger`, `tip` | en kort förklaring |
+| `Tabs` | `list`, `tab(värde)`, `panel(värde)` | flikar |
+| `Disclosure` | `button`, `panel` | att visa och dölja något i sidan |
+
+I C# börjar delarna med stor bokstav. Alla exempelappar har en sida med alla komponenterna på `/components`.
+
+Komponenten håller själv reda på om den är öppen och vad som är valt. Vill du äga det skickar du med det:
+
+| | Öppen | Valt värde |
+| --- | --- | --- |
+| React | `useDialog({ isOpen, onOpenChange })` | `useListbox({ value, onChange })` |
+| SolidJS | `createDialog({ isOpen, onOpenChange })` | `createListbox({ value, onChange })` |
+| Glimt | `Headless.Dialog(isOpen)`, en `Signal<bool>` | `Headless.Listbox(value)`, en `Signal<string?>` |
+
+I SolidJS är `isOpen` och `value` funktioner, som `createSignal` ger. Med `open()`, `close()` och `isOpen` styr du komponenten
+från annan kod.
+
+CSS:en utgår från attributen, till exempel `[role='menuitem']:focus`, `[aria-selected='true']` och `[data-active]` för
+alternativet som Enter väljer i en combobox. Det som öppnas placerar du bredvid sin knapp så här:
+
+```css
+[popover] {
+  inset: auto;
+  margin: 4px 0;
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-block;
+}
+```
+
+Bra att veta:
+
+- Rendera alltid elementet som öppnas, även när det är stängt. Webbläsaren döljer det. Innehållet kan du rendera när du vill.
+- Ge inte `<dialog>` någon egen `display`, för då syns den även när den är stängd. Skriv `dialog[open]` i så fall.
+- Ge inte delarna något eget `id`, för de hittar varandra genom sina id.
+- I React ersätter en egen `onClick` komponentens på samma element. På `item()`, `option()` och `tab()` går det bra, för de har
+  inga egna händelser.
+- Värden är text. Använd id:t och slå upp resten.
+- Undermenyer och val av flera värden finns inte än.
+- Kryssrutor, radioknappar, reglage och dragspel finns redan i HTML, som `<input type="checkbox" role="switch">` och
+  `<details name="…">`. De går att ge ett eget utseende med CSS och fungerar i formulär.
+
 ## Tester
 
 ```sh
@@ -94,6 +173,7 @@ gången. Sätt `CHROMIUM_PATH` om du vill använda en webbläsare som redan är 
 - `src/react` och `src/solid` är npm-paketen `@norrsken/react` och `@norrsken/solid`. En app väljer ett av dem,
   eller Glimt.
 - `src/Norrsken.Glimt` och `src/Norrsken.Glimt.Generator` är tillsammans Glimt. Koden för webbläsaren ligger i mappen `client`.
+- `src/headless` är npm-paketet `@norrsken/headless`, och `src/Norrsken.Glimt.Headless` är detsamma för Glimt.
 - `src/core` är det som npm-paketen har gemensamt: Vite-tillägget och det lilla som V8 saknar.
 
 ### React och SolidJS
@@ -138,6 +218,9 @@ Annat stoppar bygget med ett fel på raden där det står, till exempel `HttpCli
 Hämta data i endpointen. Behöver du något som bara finns i JavaScript märker du en statisk metod med
 `[JavaScript("navigator.language")]`. Servern kör då metodens C#, som ska ge samma svar.
 
+Ett bibliotek kan ha en egen JavaScript-fil, som `[JavaScript]` då kan använda. Märk biblioteket med
+`[assembly: JavaScriptModule("namn")]` och bädda in filen som `namn.js`.
+
 Klick som görs innan sidan är redo sparas av ett litet skript i sidans `<head>` och körs sedan. Om en Content Security
 Policy stoppar skript i sidan går de klicken förlorade, men sidan fungerar.
 
@@ -145,6 +228,17 @@ Komponenter från npm fungerar inte i Glimt. Använd React eller SolidJS för si
 `.csjsx`.
 
 Klasser som bara gäller ibland skriver du som `class:active={villkor}`.
+
+### Headless
+
+Allt som komponenterna gör står i en enda fil, `src/headless/src/headless.js`. React och SolidJS har var sitt tunt lager
+ovanpå, och Glimt skickar samma fil till webbläsaren. I C# finns bara de attribut som servern skriver. Ett test jämför HTML:en
+från alla tre, så ändra `headless.js` och `Components.cs` tillsammans. `headless.d.ts` skapas av
+`npm run typecheck -w src/headless`.
+
+Så mycket som möjligt överlåts åt webbläsaren. Det som öppnas är en `popover` eller en `<dialog>`, så det hamnar överst, stängs med
+Escape och ger tillbaka fokus utan att biblioteket behöver portaler eller fokusfällor. Webbläsare som saknar `position-area`
+får läget uträknat i JavaScript.
 
 ## Bra att veta
 

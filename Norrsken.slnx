@@ -7,6 +7,7 @@
   <Folder Name="/src/">
     <Project Path="src/Norrsken.AspNetCore/Norrsken.AspNetCore.csproj" />
     <Project Path="src/Norrsken.Glimt.Generator/Norrsken.Glimt.Generator.csproj" />
+    <Project Path="src/Norrsken.Glimt.Headless/Norrsken.Glimt.Headless.csproj" />
     <Project Path="src/Norrsken.Glimt/Norrsken.Glimt.csproj" />
     <Project Path="src/Norrsken.V8/Norrsken.V8.csproj" />
   </Folder>

@@ -1,7 +1,17 @@
 // Made from the view models in C# when the app runs in Development. Changes in this file are lost.
 
+export type ComponentsIndex = {
+  customers: Customer[]
+}
+
 export type OrdersIndex = {
   orders: OrderRow[]
+}
+
+export type Customer = {
+  id: string
+  name: string
+  city: string
 }
 
 export type OrderRow = {

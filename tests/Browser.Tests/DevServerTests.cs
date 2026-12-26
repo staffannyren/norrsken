@@ -9,7 +9,7 @@ using Microsoft.Playwright;
 namespace Browser.Tests;
 
 /// <summary>Changes the source of a page while Vite's dev server is running, in a copy of the sample app.</summary>
-public sealed class DevServerTests(BrowserFixture fixture) : IClassFixture<BrowserFixture>
+public sealed class DevServerTests(BrowserFixture fixture)
 {
     [Fact]
     public Task A_saved_React_page_changes_in_the_browser_and_keeps_its_state() =>

@@ -1,0 +1,104 @@
+body {
+  font-family: system-ui, sans-serif;
+  margin: 2rem;
+}
+
+section {
+  border-top: 1px solid #ddd;
+  max-width: 40rem;
+  padding: 0.5rem 0 1.5rem;
+}
+
+button,
+input {
+  font: inherit;
+  margin-right: 0.5rem;
+}
+
+label {
+  margin-right: 0.5rem;
+}
+
+:focus-visible {
+  outline: 2px solid #0a6cff;
+  outline-offset: 1px;
+}
+
+/* Beside the button that opens it, and on the other side of it when there is no room. */
+[popover] {
+  border: 1px solid #bbb;
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
+  inset: auto;
+  margin: 4px 0;
+  max-height: 16rem;
+  min-width: anchor-size(width);
+  overflow: auto;
+  padding: 4px;
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-block;
+}
+
+[role='menuitem'],
+[role='option'] {
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  display: block;
+  margin: 0;
+  padding: 6px 12px;
+  text-align: left;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+[role='menuitem']:focus,
+[role='option']:focus,
+[role='option'][data-active] {
+  background: #e4efff;
+  outline: none;
+}
+
+[role='option'][aria-selected='true'] {
+  font-weight: 600;
+}
+
+[aria-disabled='true'] {
+  color: #888;
+  cursor: default;
+}
+
+[role='tab'] {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 0.5rem 1rem;
+}
+
+[role='tab'][aria-selected='true'] {
+  border-color: #0a6cff;
+}
+
+[role='tooltip'] {
+  background: #222;
+  color: white;
+  padding: 4px 8px;
+  position-area: top;
+}
+
+dialog {
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.3);
+  padding: 1.5rem;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+/* The page behind a dialog stays where it is. */
+html:has(dialog:modal) {
+  overflow: hidden;
+}

@@ -6,6 +6,10 @@
     <RootNamespace>Orders</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Norrsken.Glimt.Headless\Norrsken.Glimt.Headless.csproj" />
+  </ItemGroup>
+
   <!-- The view models are the same as in the React sample. -->
   <ItemGroup>
     <Compile Include="..\Orders\Orders.cs" />

@@ -1,0 +1,141 @@
+namespace Orders.Pages.Components;
+
+public static class Index
+{
+    public static View Page(ComponentsIndex model) =>
+        <main>
+            <Title>Komponenter</Title>
+            <h1>Komponenter</h1>
+            <OrderMenu />
+            <NewCustomer />
+            <Filter />
+            <Status />
+            <CustomerField customers={model.Customers} />
+            <Details />
+            <Terms />
+        </main>;
+
+    static View OrderMenu()
+    {
+        var done = Signal("Inget än");
+        var menu = Headless.Menu();
+        var remove = Headless.Dialog(isAlert: true);
+
+        return <section>
+            <h2>Meny och fråga</h2>
+            <button {...menu.Button}>Mer</button>
+            <div {...menu.List}>
+                <button {...menu.Item()} onclick={() => done.Value = "Kopierad"}>Kopiera</button>
+                <button {...menu.Item()} onclick={() => done.Value = "Utskriven"}>Skriv ut</button>
+                <button {...menu.Item(isDisabled: true)} onclick={() => done.Value = "Arkiverad"}>Arkivera</button>
+                <button {...menu.Item()} onclick={() => remove.Open()}>Ta bort</button>
+            </div>
+            <dialog {...remove.Element}>
+                <h3 {...remove.Title}>Ta bort ordern?</h3>
+                <p {...remove.Description}>Det går inte att ångra.</p>
+                <button {...remove.CloseButton}>Avbryt</button>
+                <button type="button" onclick={() => { done.Value = "Borttagen"; remove.Close(); }}>Ja, ta bort</button>
+            </dialog>
+            <p role="status">{done}</p>
+        </section>;
+    }
+
+    static View NewCustomer()
+    {
+        var dialog = Headless.Dialog();
+
+        return <section>
+            <h2>Dialog</h2>
+            <button {...dialog.OpenButton}>Ny kund</button>
+            <dialog {...dialog.Element}>
+                <h3 {...dialog.Title}>Ny kund</h3>
+                <label>Namn <input /></label>
+                <button {...dialog.CloseButton}>Stäng</button>
+            </dialog>
+        </section>;
+    }
+
+    static View Filter()
+    {
+        var popover = Headless.Popover();
+        var tooltip = Headless.Tooltip();
+
+        return <section>
+            <h2>Popover och tooltip</h2>
+            <button {...popover.Button}>Filter</button>
+            <div {...popover.Panel}>
+                <label><input type="checkbox" /> Bara obetalda</label>
+            </div>
+            <button type="button" {...tooltip.Trigger}>?</button>
+            <div {...tooltip.Tip}>Visar bara vissa ordrar</div>
+        </section>;
+    }
+
+    static View Status()
+    {
+        var status = Signal<string?>("all");
+        var listbox = Headless.Listbox(status);
+
+        return <section>
+            <h2>Lista</h2>
+            <label {...listbox.Label}>Status</label>
+            <button {...listbox.Button}>{status.Value switch { "new" => "Nya", "shipped" => "Skickade", _ => "Alla" }}</button>
+            <div {...listbox.List}>
+                <div {...listbox.Option("all")}>Alla</div>
+                <div {...listbox.Option("new")}>Nya</div>
+                <div {...listbox.Option("shipped")}>Skickade</div>
+            </div>
+        </section>;
+    }
+
+    static View CustomerField(IReadOnlyList<Customer> customers)
+    {
+        var customer = Signal<string?>("k3");
+        var combobox = Headless.Combobox(customer, id => customers.First(c => c.Id == id).Name);
+        var found = Memo(() => customers
+            .Where(c => c.Name.Contains(combobox.Query, StringComparison.OrdinalIgnoreCase))
+            .ToList());
+
+        return <section>
+            <h2>Combobox</h2>
+            <label {...combobox.Label}>Kund</label>
+            <input {...combobox.Input} />
+            <button {...combobox.Button} aria-label="Visa alla kunder">▾</button>
+            <div {...combobox.List}>
+                {For(() => found.Value, c => <div {...combobox.Option(c.Id, c.City == "Umeå")}>{c.Name}, {c.City}</div>)}
+                {found.Value.Count == 0 ? <p>Ingen kund heter så</p> : null}
+            </div>
+            <p>Vald: {customer.Value ?? "ingen"}</p>
+        </section>;
+    }
+
+    static View Details()
+    {
+        var tabs = Headless.Tabs(Signal("delivery"));
+
+        return <section>
+            <h2>Flikar</h2>
+            <div {...tabs.List} aria-label="Order">
+                <button {...tabs.Tab("delivery")}>Leverans</button>
+                <button {...tabs.Tab("payment")}>Betalning</button>
+                <button {...tabs.Tab("returns", isDisabled: true)}>Returer</button>
+                <button {...tabs.Tab("history")}>Historik</button>
+            </div>
+            <div {...tabs.Panel("delivery")}>Skickas i morgon</div>
+            <div {...tabs.Panel("payment")}>Faktura, 30 dagar</div>
+            <div {...tabs.Panel("returns")}>Inga returer</div>
+            <div {...tabs.Panel("history")}>Lagd i går</div>
+        </section>;
+    }
+
+    static View Terms()
+    {
+        var terms = Headless.Disclosure();
+
+        return <section>
+            <h2>Disclosure</h2>
+            <button {...terms.Button}>{terms.IsOpen ? "Dölj villkor" : "Visa villkor"}</button>
+            <div {...terms.Panel}>Öppet köp i 30 dagar.</div>
+        </section>;
+    }
+}

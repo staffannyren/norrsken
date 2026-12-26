@@ -127,6 +127,22 @@ public sealed class HtmlOutput
         }
     }
 
+    /// <summary>Writes the attributes that a library has made.</summary>
+    public void Spread(object? attributes)
+    {
+        foreach (var (name, value) in (Attributes?)attributes ?? [])
+        {
+            if (value is bool)
+            {
+                Flag(name, value);
+            }
+            else
+            {
+                Attribute(name, value);
+            }
+        }
+    }
+
     /// <summary>Writes a class attribute with the names that apply.</summary>
     public void Classes(params object?[] names) =>
         Attribute("class", string.Join(' ', names.Where(n => n is not (null or "")).Select(n => ToText(n!))));

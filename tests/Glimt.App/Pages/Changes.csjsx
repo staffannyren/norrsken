@@ -10,6 +10,8 @@ public static class Changes
         var removed = Signal(0);
         var effects = Signal("");
         Effect(() => effects.Value = $"{count.Value}+{count.Value}={doubled.Value}");
+        var shown = Signal("");
+        Effect(() => shown.Value = $"{count.Value}: {TextOf("text")}");
         return <main>
             <Title>{$"Count {count.Value}"}</Title>
             <input id="items" value={items} oninput={e => items.Value = e.Value} />
@@ -22,11 +24,15 @@ public static class Changes
                 : count.Value < 4 ? <p id="some">Some: {count}</p>
                 : <p id="many">Many</p>}
             <p id="text">{count.Value % 2 == 0 ? "even" : <b>odd</b>}</p>
+            <p id="shown">{shown}</p>
             <button onclick={() => Batch(() => { count.Value = 0; items.Value = "x"; })}>Reset</button>
             <textarea id="area">{items}</textarea>
             <select id="choice" value={items.Value == "x" ? "x" : "other"}><option>other</option><option>x</option></select>
         </main>;
     }
+
+    [JavaScript("document.getElementById(id).textContent")]
+    static string TextOf(string id) => "";
 
     static View Row(string item, Signal<int> removed)
     {

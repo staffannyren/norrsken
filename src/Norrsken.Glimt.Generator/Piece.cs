@@ -121,6 +121,13 @@ internal sealed class Piece
 
     private void Attribute(ElementNode element, string attribute, object? value, int[] path)
     {
+        if (attribute == ElementNode.Spread)
+        {
+            Bind(path, "spread", (int)value!);
+            Code($"output.Spread(holes[{value}]());");
+            return;
+        }
+
         var name = element.AttributeName(attribute);
         var isFlag = ElementNode.Boolean.Contains(name);
         if (value is not int hole)
@@ -223,6 +230,9 @@ internal sealed class FragmentNode : Node
 
 internal sealed class ElementNode(string name) : Node
 {
+    /// <summary>What {...attributes} is called among the attributes.</summary>
+    public const string Spread = "...";
+
     /// <summary>Attributes that are either there or not.</summary>
     internal static readonly HashSet<string> Boolean =
     [

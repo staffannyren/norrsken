@@ -2,7 +2,7 @@ using Microsoft.Playwright;
 
 namespace Browser.Tests;
 
-public sealed class HydrationTests(BrowserFixture fixture) : IClassFixture<BrowserFixture>
+public sealed class HydrationTests(BrowserFixture fixture)
 {
     [Theory]
     [InlineData("React")]

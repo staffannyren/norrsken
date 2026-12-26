@@ -19,6 +19,7 @@
     <ProjectReference Include="..\Glimt.App\Glimt.App.csproj" />
     <ProjectReference Include="..\..\src\Norrsken.AspNetCore\Norrsken.AspNetCore.csproj" />
     <ProjectReference Include="..\..\src\Norrsken.Glimt\Norrsken.Glimt.csproj" />
+    <ProjectReference Include="..\..\src\Norrsken.Glimt.Headless\Norrsken.Glimt.Headless.csproj" />
     <ProjectReference Include="..\..\src\Norrsken.Glimt.Generator\Norrsken.Glimt.Generator.csproj" />
     <!-- Runs the JavaScript, to compare it with the C#. -->
     <ProjectReference Include="..\..\src\Norrsken.V8\Norrsken.V8.csproj" />

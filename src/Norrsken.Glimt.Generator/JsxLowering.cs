@@ -163,6 +163,12 @@ public sealed class JsxLowering(string source, string className)
                 break;
             }
 
+            if (At("{"))
+            {
+                element.Attributes.Add((ElementNode.Spread, Spread(html, name)));
+                continue;
+            }
+
             var at = _position;
             var attribute = Name();
             if (attribute.Length == 0)
@@ -246,6 +252,22 @@ public sealed class JsxLowering(string source, string className)
         }
 
         return element;
+    }
+
+    /// <summary>Several attributes in one value, as in {...tabs.List}. Returns the hole.</summary>
+    private int Spread(MarkupWriter html, string name)
+    {
+        var at = _position;
+        var line = Line;
+        var code = Braces();
+        var dots = code.IndexOf("...", StringComparison.Ordinal);
+        if (dots < 0 || code.Substring(0, dots).Trim().Length > 0)
+        {
+            _position = at;
+            throw Error($"Expected an attribute, as in name={{value}}, or {{...attributes}} in <{name}>.");
+        }
+
+        return html.Spread(line, code.Remove(dots, 3));
     }
 
     private void Children(MarkupWriter html, string name, int start, List<Node> nodes)

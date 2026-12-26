@@ -41,6 +41,17 @@ public class GlimtGeneratorTests
     }
 
     [Fact]
+    public void A_library_can_have_its_own_JavaScript()
+    {
+        var result = Run(Page.Replace("<p>", "<p {...Norrsken.Glimt.Headless.Disclosure().Panel}>"), Model);
+
+        Assert.Empty(result.Diagnostics);
+        var page = Assert.Single(result.GeneratedTrees, t => t.FilePath.EndsWith("Pages_Index.Page.g.cs")).ToString();
+        Assert.Contains("return (self.panel);", page);
+        Assert.Contains("(\"headless\", typeof(global::Norrsken.Glimt.Headless).Assembly)", page);
+    }
+
+    [Fact]
     public void What_the_browser_can_not_do_is_an_error_at_its_place()
     {
         var error = Assert.Single(Run(Page.Replace("{model.Name}", "{System.IO.File.ReadAllText(model.Name)}"), Model).Diagnostics);
