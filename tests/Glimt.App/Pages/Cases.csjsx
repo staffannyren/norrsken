@@ -1,0 +1,67 @@
+namespace GlimtApp.Pages;
+
+public static class Cases
+{
+    const string Constant = "constant";
+
+    public static View Page(CasesModel model)
+    {
+        var text = Signal("s<");
+        var clicks = Signal(0);
+        var both = Memo(() => text.Value + model.Count);
+        var always = "always";
+        var id = UniqueId();
+        return <>
+            <Title>First</Title>
+            <Title>{model.Name} costs $5 &amp; more</Title>
+            <section id={id} class="  a   b " style="color: red; margin: 0" data-x='a "quote" &amp; &lt;' hidden={!model.Yes}>
+                <h1>Text &amp; &lt;entities&gt; &copy; $1   with   space</h1>
+                <p>{model.Name}</p>
+                <p>{model.Name}{model.Count}</p>
+                <p>a {model.Name} b {model.Missing} c</p>
+                <p> {model.Yes} {model.Missing}</p>
+                <p>{"literal <"} and {1}</p>
+                <p>{always}</p>
+                <p>{always}, {Constant} and {"a" + always}</p>
+                <p>{""}{model.Name}</p>
+                <p>{text}{both}</p>
+            </section>
+            <form>
+                <input type="text" value={model.Name} disabled={model.Yes} required readonly={false} placeholder={model.Missing} />
+                <input type="checkbox" checked value="" tabIndex={model.Count} aria-hidden={model.Yes} />
+                <label for={id} class={model.Name}>x</label>
+                <p style={"color: " + model.Name}>styled</p><br /><hr/>
+                <textarea rows="3">{model.Name}</textarea>
+                <select><option value="1" selected={model.Yes}>One</option></select>
+            </form>
+            <svg viewBox="0 0 10 10"><linearGradient gradientUnits="userSpaceOnUse" /><path d={"M0 0h" + model.Count} class={model.Name} /></svg>
+            {model.Yes ? <b>yes {model.Name}</b> : <i>no</i>}
+            {model.Yes ? null : <i>no</i>}
+            {model.Name}
+            {model.Missing}
+            {model.Count}
+            text
+            {For(() => model.Words, word => <Word word={word}><em>{word}</em> child</Word>)}
+            <ul>{For(() => model.Words, word => <li>{word}</li>)}{For(() => model.Words, word => <>{word}</>)}</ul>
+            <ul>{For(() => model.Words.Where(w => w == "none").ToList(), word => <li>{word}</li>)}</ul>
+            <div>before {<><b>{UniqueId()}</b>{model.Name}<i>{UniqueId()}</i></>} after</div>
+            <div>{For(() => Enumerable.Range(0, 12).ToList(), n => <span id={UniqueId()}>{n}</span>)}</div>
+            <div>{model.Yes ? <Word word="plain" /> : null}</div>
+            <button type="button" onclick={() => clicks.Value++}>Clicked {clicks} times</button>
+            <div class="  one   $two " class:active={model.Yes} class:hidden={!model.Yes} class:a-b={clicks.Value > 0} title="t">classes</div>
+            <div class={model.Missing} class:x={model.Yes} />
+            <div class:x={!model.Yes} class={model.Name}>class last</div>
+            <div class:never={!model.Yes}></div>
+            <div innerHTML={"<u>" + model.Count + "</u> & more"} />
+            <p innerHTML="<u>quoted</u>"></p>
+            <p class="a&quot;b">x</p>
+            <span />
+        </>;
+    }
+
+    static View Word(string word, View? children = null)
+    {
+        var id = UniqueId();
+        return <p title={word}><b id={id}>{word}</b>{children}</p>;
+    }
+}

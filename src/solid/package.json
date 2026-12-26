@@ -1,0 +1,26 @@
+{
+  "name": "@norrsken/solid",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./vite": "./src/vite.ts",
+    "./browser": "./src/browser.ts",
+    "./server": "./src/server.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@norrsken/core": "*",
+    "vite-plugin-solid": "^2.11.17"
+  },
+  "peerDependencies": {
+    "@solidjs/meta": "^0.29.4",
+    "solid-js": "^1.9.21",
+    "vite": "^8.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2"
+  }
+}

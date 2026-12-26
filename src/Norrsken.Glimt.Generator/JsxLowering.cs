@@ -1,0 +1,457 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Norrsken.Glimt.Generator;
+
+public sealed class JsxException(string message, int position) : Exception(message)
+{
+    public int Position { get; } = position;
+}
+
+/// <summary>
+/// Turns C# with markup into C#. Each piece of markup becomes a call with a template and a lambda for each hole. Lines stay
+/// the same, so that errors point at the right line in the original file.
+/// </summary>
+/// <param name="source">The contents of a .csjsx file.</param>
+/// <param name="className">A name for the class with the methods, unique in the project.</param>
+public sealed class JsxLowering(string source, string className)
+{
+    internal static readonly HashSet<string> Void =
+        ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
+
+    private readonly List<Piece> _pieces = [];
+    private int _position;
+
+    /// <summary>The C# in the file, with a call in place of each piece of markup.</summary>
+    public string Run() => Code(end: null);
+
+    /// <summary>The class with a method for each piece of markup.</summary>
+    public string MarkupClass()
+    {
+        var output = new StringBuilder();
+        output.Append($"internal static class {className}\n{{\n");
+        for (var i = 0; i < _pieces.Count; i++)
+        {
+            output.Append($"    public static global::Norrsken.Glimt.Template View{i}() => {_pieces[i].Server()};\n");
+        }
+
+        return output.Append("}\n").ToString();
+    }
+
+    /// <summary>The pieces of markup, by the method that stands for each.</summary>
+    internal IEnumerable<KeyValuePair<string, Piece>> Pieces() =>
+        _pieces.Select((piece, i) => new KeyValuePair<string, Piece>($"{className}.View{i}", piece));
+
+    private MarkupWriter CreateWriter()
+    {
+        var index = _pieces.Count;
+        _pieces.Add(null!);
+        return new(Line, $"global::Norrsken.Glimt.Markup.Create(global::{className}.View{index}()", piece => _pieces[index] = piece);
+    }
+
+    /// <summary>Copies C# up to the bracket that closes the current one, and rewrites the markup on the way.</summary>
+    private string Code(char? end)
+    {
+        var output = new StringBuilder();
+        var depth = 0;
+        while (_position < source.Length)
+        {
+            var c = source[_position];
+            if (c == end && depth == 0)
+            {
+                return output.ToString();
+            }
+
+            if (c is '"' or '\'' or '$' or '@')
+            {
+                Copy(output, StringLength());
+            }
+            else if (At("//"))
+            {
+                var line = source.IndexOf('\n', _position);
+                Copy(output, (line < 0 ? source.Length : line) - _position);
+            }
+            else if (At("/*"))
+            {
+                Copy(output, Find("*/") + 2 - _position);
+            }
+            else if (c == '<' && StartsMarkup(output))
+            {
+                output.Append(Markup());
+            }
+            else
+            {
+                depth += c is '{' ? 1 : c is '}' ? -1 : 0;
+                Copy(output, 1);
+            }
+        }
+
+        return end is null ? output.ToString() : throw Error($"'{end}' is missing.");
+    }
+
+    /// <summary>
+    /// A less-than sign and a type argument list always follow a name, a value or a closing bracket. Markup never does.
+    /// </summary>
+    private bool StartsMarkup(StringBuilder before)
+    {
+        var next = _position + 1 < source.Length ? source[_position + 1] : ' ';
+        if (!char.IsLetter(next) && next != '>')
+        {
+            return false;
+        }
+
+        var text = before.ToString().TrimEnd();
+        if (text.Length == 0)
+        {
+            return true;
+        }
+
+        var last = text[text.Length - 1];
+        if (!char.IsLetterOrDigit(last) && last is not ('_' or ')' or ']' or '"' or '\'' or '>') || text.EndsWith("=>"))
+        {
+            return true;
+        }
+
+        return text.EndsWith("return") && (text.Length == 6 || !char.IsLetterOrDigit(text[text.Length - 7]));
+    }
+
+    /// <summary>One element, component or fragment, as a C# expression.</summary>
+    private string Markup()
+    {
+        if (char.IsUpper(source[_position + 1]))
+        {
+            return ComponentCall();
+        }
+
+        var html = CreateWriter();
+        var element = Element(html);
+        return html.Finish(Line, element);
+    }
+
+    private Node Element(MarkupWriter html)
+    {
+        var start = _position;
+        _position++;
+        var name = Name();
+        if (name.Length == 0)
+        {
+            SkipSpace();
+            Expect('>');
+            var fragment = new FragmentNode();
+            Children(html, name, start, fragment.Children);
+            return fragment;
+        }
+
+        var element = new ElementNode(name);
+
+        while (true)
+        {
+            SkipSpace();
+            if (At("/>"))
+            {
+                _position += 2;
+                return element;
+            }
+
+            if (At(">"))
+            {
+                _position++;
+                break;
+            }
+
+            var at = _position;
+            var attribute = Name();
+            if (attribute.Length == 0)
+            {
+                throw Error($"Expected an attribute or '>' in <{name}>.");
+            }
+
+            if (ElementNode.Problem(attribute) is { } problem)
+            {
+                _position = at;
+                throw Error(problem);
+            }
+
+            if (attribute.StartsWith("class:"))
+            {
+                SkipSpace();
+                if (!At("={"))
+                {
+                    throw Error($"Expected a condition, as in {attribute}={{true}}.");
+                }
+
+                _position++;
+                var line = Line;
+                element.Classes.Add((attribute.Substring("class:".Length), html.Hole(line, Braces())));
+                continue;
+            }
+
+            if (attribute == "class")
+            {
+                // It is written last, together with any class:name.
+                if (!At("="))
+                {
+                    continue;
+                }
+
+                _position++;
+                if (At("{"))
+                {
+                    var line = Line;
+                    element.Class = html.Hole(line, Braces());
+                }
+                else
+                {
+                    var quoted = Quoted();
+                    element.Class = quoted.Substring(1, quoted.Length - 2);
+                }
+
+                continue;
+            }
+
+            if (!At("="))
+            {
+                element.Attributes.Add((attribute, null));
+                continue;
+            }
+
+            _position++;
+            if (At("{"))
+            {
+                var line = Line;
+                var code = Braces();
+                element.Attributes.Add((attribute, attribute.StartsWith("on") ? html.Event(line, code) : html.Hole(line, code)));
+            }
+            else
+            {
+                var value = Quoted();
+                element.Attributes.Add((attribute, value.Substring(1, value.Length - 2)));
+            }
+        }
+
+        if (Void.Contains(name))
+        {
+            return element;
+        }
+
+        Children(html, name, start, element.Children);
+        if (element.ContentProblem() is { } wrong)
+        {
+            _position = start;
+            throw Error(wrong);
+        }
+
+        return element;
+    }
+
+    private void Children(MarkupWriter html, string name, int start, List<Node> nodes)
+    {
+        while (true)
+        {
+            var text = _position;
+            while (_position < source.Length && source[_position] is not ('<' or '{'))
+            {
+                _position++;
+            }
+
+            var content = Collapse(source.Substring(text, _position - text));
+            if (nodes.LastOrDefault() is TextNode last)
+            {
+                last.Text += content;
+            }
+            else if (content.Length > 0)
+            {
+                nodes.Add(new TextNode(content));
+            }
+
+            if (_position == source.Length)
+            {
+                _position = start;
+                throw Error($"<{name}> is never closed.");
+            }
+
+            if (At("</"))
+            {
+                _position += 2;
+                var closing = Name();
+                if (closing != name)
+                {
+                    throw Error($"Expected </{name}> but found </{closing}>.");
+                }
+
+                SkipSpace();
+                Expect('>');
+                return;
+            }
+
+            if (At("{"))
+            {
+                var line = Line;
+                var code = Braces();
+                // A hole can have only a comment in it.
+                if (!SyntaxFactory.ParseExpression(code).IsMissing)
+                {
+                    nodes.Add(new HoleNode(html.Content(line, code)));
+                }
+            }
+            else if (char.IsUpper(source[_position + 1]))
+            {
+                var line = Line;
+                nodes.Add(new HoleNode(html.Hole(line, ComponentCall())));
+            }
+            else if (Element(html) is var node && node is FragmentNode fragment)
+            {
+                nodes.AddRange(fragment.Children);
+            }
+            else
+            {
+                nodes.Add(node);
+            }
+        }
+    }
+
+    private string ComponentCall()
+    {
+        var start = _position;
+        _position++;
+        var name = Name();
+        var call = new LineWriter(Line);
+        call.Write($"global::Norrsken.Glimt.Markup.Component(() => {name}(");
+        var separator = "";
+        while (true)
+        {
+            SkipSpace();
+            if (At("/>"))
+            {
+                _position += 2;
+                break;
+            }
+
+            call.MoveTo(Line);
+            if (At(">"))
+            {
+                _position++;
+                var children = CreateWriter();
+                var fragment = new FragmentNode();
+                Children(children, name, start, fragment.Children);
+                call.Write($"{separator}children: {children.Finish(Line, fragment)}");
+                break;
+            }
+
+            var argument = Name();
+            if (argument.Length == 0)
+            {
+                throw Error($"Expected an argument or '>' in <{name}>.");
+            }
+
+            var value = "true";
+            if (At("="))
+            {
+                _position++;
+                value = At("{") ? Braces() : SymbolDisplay.FormatLiteral(Quoted().Trim('"', '\''), true);
+            }
+
+            call.Write($"{separator}{argument}: {value}");
+            separator = ", ";
+        }
+
+        call.MoveTo(Line);
+        call.Write("))");
+        return call.ToString();
+    }
+
+    private string Braces()
+    {
+        Expect('{');
+        var code = Code('}');
+        Expect('}');
+        return code;
+    }
+
+    private string Quoted()
+    {
+        var quote = _position < source.Length ? source[_position] : ' ';
+        if (quote is not ('"' or '\''))
+        {
+            throw Error("Expected a quoted value or '{'.");
+        }
+
+        var start = _position++;
+        _position = Find(quote.ToString()) + 1;
+        return source.Substring(start, _position - start);
+    }
+
+    private string Name()
+    {
+        var start = _position;
+        while (_position < source.Length && (char.IsLetterOrDigit(source[_position]) || source[_position] is '-' or '_' or '.' or ':'))
+        {
+            _position++;
+        }
+
+        return source.Substring(start, _position - start);
+    }
+
+    /// <summary>Length of the string or character that starts here, or 1 when it is just a sign.</summary>
+    private int StringLength()
+    {
+        var expression = SyntaxFactory.ParseExpression(source, _position, consumeFullText: false);
+        var literal = expression.DescendantNodesAndSelf()
+            .FirstOrDefault(n => n.SpanStart == 0 && n is LiteralExpressionSyntax or InterpolatedStringExpressionSyntax);
+        return literal is { SpanStart: 0 } ? literal.Span.Length : 1;
+    }
+
+    /// <summary>JSX's rule: lines are trimmed and joined, and space within a line is kept.</summary>
+    private static string Collapse(string text)
+    {
+        var lines = text.Split('\n');
+        if (lines.Length == 1)
+        {
+            return text;
+        }
+
+        var kept = lines.Select((line, i) =>
+            i == 0 ? line.TrimEnd() : i == lines.Length - 1 ? line.TrimStart() : line.Trim());
+        return string.Join(" ", kept.Where(l => l.Length > 0));
+    }
+
+    private int Line => source.Take(_position).Count(c => c == '\n');
+
+    private bool At(string text) => string.CompareOrdinal(source, _position, text, 0, text.Length) == 0;
+
+    private int Find(string text)
+    {
+        var found = source.IndexOf(text, _position, StringComparison.Ordinal);
+        return found >= 0 ? found : throw Error($"'{text}' is missing.");
+    }
+
+    private void Expect(char c)
+    {
+        if (!At(c.ToString()))
+        {
+            throw Error($"Expected '{c}'.");
+        }
+
+        _position++;
+    }
+
+    private void SkipSpace()
+    {
+        while (_position < source.Length && char.IsWhiteSpace(source[_position]))
+        {
+            _position++;
+        }
+    }
+
+    private void Copy(StringBuilder output, int length)
+    {
+        output.Append(source, _position, length);
+        _position += length;
+    }
+
+    private JsxException Error(string message) => new(message, Math.Min(_position, source.Length));
+}

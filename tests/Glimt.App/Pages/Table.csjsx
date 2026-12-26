@@ -1,0 +1,16 @@
+namespace GlimtApp.Pages;
+
+public static class Table
+{
+    public static View Page(TableModel model)
+    {
+        var selected = Signal(0);
+        return <table><tbody>
+            {For(() => model.Items, item =>
+                <tr class={selected.Value == item.Id ? "selected" : null}>
+                    <td>{item.Id}</td>
+                    <td><a href="#" onclick={() => selected.Value = item.Id}>{item.Name}</a></td>
+                </tr>)}
+        </tbody></table>;
+    }
+}

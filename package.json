@@ -1,0 +1,17 @@
+{
+  "private": true,
+  "workspaces": [
+    "src/core",
+    "src/react",
+    "src/solid",
+    "samples/Orders",
+    "samples/Orders.Solid"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces"
+  }
+}

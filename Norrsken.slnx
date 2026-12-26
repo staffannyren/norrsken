@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/Orders.Glimt/Orders.Glimt.csproj" />
+    <Project Path="samples/Orders.Solid/Orders.Solid.csproj" />
+    <Project Path="samples/Orders/Orders.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Norrsken.AspNetCore/Norrsken.AspNetCore.csproj" />
+    <Project Path="src/Norrsken.Glimt.Generator/Norrsken.Glimt.Generator.csproj" />
+    <Project Path="src/Norrsken.Glimt/Norrsken.Glimt.csproj" />
+    <Project Path="src/Norrsken.V8/Norrsken.V8.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Browser.Tests/Browser.Tests.csproj" />
+    <Project Path="tests/Glimt.App/Glimt.App.csproj" />
+    <Project Path="tests/Norrsken.Glimt.Tests/Norrsken.Glimt.Tests.csproj" />
+    <Project Path="tests/Norrsken.Tests/Norrsken.Tests.csproj" />
+  </Folder>
+</Solution>
