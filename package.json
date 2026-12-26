@@ -1,4 +1,5 @@
 {
+  "name": "norrsken",
   "private": true,
   "workspaces": [
     "src/core",
