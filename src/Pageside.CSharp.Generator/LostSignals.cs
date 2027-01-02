@@ -59,7 +59,7 @@ internal sealed class LostSignals(Compilation compilation, IReadOnlyList<SyntaxT
 
     /// <summary>Most methods have nothing to do with signals, so the slow part isn't needed for them.</summary>
     private static bool MayRead(SyntaxNode method) =>
-        method.DescendantTokens().Any(t => t.ValueText is "Value" or "IsSending" or "Message" && t.GetPreviousToken().ValueText is "." or "?.");
+        method.DescendantTokens().Any(t => t.ValueText is "Value" or "IsSending" or "Message" or "Rows" or "Index" && t.GetPreviousToken().ValueText is "." or "?.");
 
     // ---- What runs once
 
@@ -293,8 +293,8 @@ internal sealed class LostSignals(Compilation compilation, IReadOnlyList<SyntaxT
     }
 
     private static bool IsSignal(IPropertySymbol property) =>
-        property.Name is "Value" or "IsSending" or "Message"
-        && property.ContainingType is { Name: "Signal" or "Memo" or "Form" or "Field" } type && IsPageside(type);
+        property.Name is "Value" or "IsSending" or "Message" or "Rows" or "Index"
+        && property.ContainingType is { Name: "Signal" or "Memo" or "Form" or "FormList" or "FormRow" or "Field" } type && IsPageside(type);
 
     /// <summary>Whether something has signals in it, so that it can change though it is made once.</summary>
     private static bool HasSignals(ITypeSymbol? type) => HasSignals(type, 0);

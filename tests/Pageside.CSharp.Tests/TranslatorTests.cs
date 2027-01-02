@@ -240,15 +240,16 @@ public class TranslatorTests
                 public static async Task<string> WaitingForErrors()
                 {
                     var text = "";
-                    async Task Fail(string message, Task before)
+                    async Task Fail(string message, Task before, int delay = 1)
                     {
                         try { await before; } catch { }
-                        await Task.Delay(1);
+                        await Task.Delay(delay);
                         throw new InvalidOperationException(message);
                     }
                     try { await Fail("one", Task.CompletedTask); text += "never"; } catch (Exception e) { text += e.Message; } finally { text += "!"; }
                     var first = Fail("two", Task.CompletedTask);
-                    try { await Task.WhenAll(Fail("three", first), first); } catch (Exception e) { text += e.Message; }
+                    // The first error in time counts. With a short delay, .NET could hear of the last one first on a busy computer.
+                    try { await Task.WhenAll(Fail("three", first, 200), first); } catch (Exception e) { text += e.Message; }
                     return text;
                 }
 
@@ -443,12 +444,11 @@ public class TranslatorTests
     [InlineData("x => x.Size + 1", null)]
     [InlineData("x => x.Double", null)]
     [InlineData("x => x.Numbers", "int[]")]
-    [InlineData("x => x.IsOld", "bool?")]
     [InlineData("x => x.At", "System.DateTimeOffset")]
     public void What_can_not_be_a_field_is_an_error(string property, string? type)
     {
         var errors = Translation.Errors($$"""
-            public record Data(string Name, int Size, int[] Numbers, bool? IsOld, DateTimeOffset At) { public int Double => Size * 2; }
+            public record Data(string Name, int Size, int[] Numbers, DateTimeOffset At) { public int Double => Size * 2; }
             public static class Test
             {
                 public static void Run(Data data) { var x = Form(data, "").Field({{property}}); }
@@ -458,5 +458,43 @@ public class TranslatorTests
         Assert.Equal([type is null
             ? "A field must be for a property that has a value, as in form.Field(order => order.Customer)."
             : $"A field can't have the type '{type}'."], errors);
+    }
+
+    [Fact]
+    public void A_file_can_not_be_sent_as_JSON()
+    {
+        var errors = Translation.Errors("""
+            public record Inner(List<Microsoft.AspNetCore.Http.IFormFile> Files, Inner? Other);
+            public record Data(string Name, Inner Inner);
+            public static class Test
+            {
+                public static Task Run(HttpClient http, Data data) => http.PostAsJsonAsync("/", data);
+            }
+            """);
+
+        Assert.Equal(["There can be a file in 'Data', and that can't be sent as JSON. Send it to a method in a class marked [Server]."], errors);
+    }
+
+    [Theory]
+    [InlineData("Field(x => x.Inner!.Name)", "The form can't fill in something in 'Inner', since that can be null.")]
+    [InlineData("List(x => x.Inner!.Names)", "The form can't fill in something in 'Inner', since that can be null.")]
+    [InlineData("Field(x => x.Point!.Value.X)", "The form can't fill in something in 'Point', since that can be null.")]
+    [InlineData("List(x => x.Name)", "The rows of a form can't be in the type 'string'.")]
+    [InlineData("List(x => x.Sizes)", "The rows of a form can't be in the type 'System.Collections.Generic.Dictionary<string, int>'.")]
+    [InlineData("List(x => x.Names.Take(2))", "The rows must be for a property that is a list, as in form.List(order => order.Lines).")]
+    [InlineData("List(x => x.Names).Rows[0].Field(n => n.Length)", "A field must be for a property that has a value, as in form.Field(order => order.Customer).")]
+    [InlineData("Field(x => data.Name)", "A field must be for a property that has a value, as in form.Field(order => order.Customer).")]
+    public void What_a_form_can_not_reach_is_an_error(string part, string error)
+    {
+        var errors = Translation.Errors($$"""
+            public record struct Point(int X);
+            public record Data(string Name, string[] Names, Dictionary<string, int> Sizes, Data? Inner, Point? Point);
+            public static class Test
+            {
+                public static void Run(Data data) { var x = Form(data, "").{{part}}; }
+            }
+            """);
+
+        Assert.Equal([error], errors);
     }
 }

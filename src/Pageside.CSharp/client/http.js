@@ -34,8 +34,9 @@ export const getJson = async (method, url, read, signal) => fromJson(ensure(awai
 /** Calls a method on the server. What it returns is written by the page, and not as ordinary JSON. */
 export async function call(name, body, signal, read) {
   const response = await send('POST', import.meta.url.replace(/[^/]*$/, name), body, signal, {
-    // The last header makes the server say that the user has to log in, instead of sending them to a page where they can.
-    headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Requested-With': 'XMLHttpRequest' },
+    // The last header makes the server say that the user has to log in, instead of sending them to a page where they can. It also tells
+    // that files don't come from a form on another site. The browser writes the type of a form itself.
+    headers: { ...typeof body === 'string' && { 'Content-Type': 'application/json; charset=utf-8' }, 'X-Requested-With': 'XMLHttpRequest' },
     redirect: 'error',
   })
   response.isCall = true
@@ -43,6 +44,20 @@ export async function call(name, body, signal, read) {
   const value = text === '' ? null : JSON.parse(text)
   return read ? read(value) : value
 }
+
+/** The files in the JSON that is written now. */
+let files = []
+
+/** What a method that takes files is sent: a form with the arguments as JSON, and the files. In the JSON, a file is its number. */
+export function withFiles(write) {
+  files = []
+  const form = new FormData()
+  form.append('arguments', write())
+  files.forEach((file, i) => form.append(i, file))
+  return form
+}
+
+export const writeFile = x => x == null ? 'null' : String(files.push(x) - 1)
 
 /** What isn't valid, as ASP.NET tells it: lists of messages, by what they are about. client/form.js shows them at the fields. */
 function errorsOf({ status, text }) {

@@ -76,6 +76,8 @@ internal sealed class WebJson(Translator translator)
             case Kind.TimeOnly or Kind.TimeSpan: return "$http.writeSpan";
             case Kind.DateTime: return "$http.writeDateTime";
             case Kind.DateTimeOffset: return "$http.writeDateTimeOffset";
+            // Only what is sent to the app's own server can have files, see Translator.ServerCall.
+            case Kind.File: return "$http.writeFile";
             case Kind.Enum when Converter(type) is null: return "String";
             case Kind.Enum when Converter(type) == "JsonStringEnumConverter":
                 var names = translator.Constant($"{{ {string.Join(", ", EnumNames(type).GroupBy(n => n.Value).Select(g => $"{Js.String(g.Key)}: {Js.String(g.First().Name)}"))} }}");

@@ -153,9 +153,12 @@ internal sealed class Translator(Compilation compilation, IReadOnlyDictionary<st
         {
             var arguments = method.Parameters.Where(p => !p.Type.IsCancellationToken())
                 .Select(p => $"{Js.String($"{Js.String(p.Name)}:")} + {Json.Writer(p.Type, use)}({p.Name}$)");
-            _calls.Add((type, method, name, $"\"{{\" + [{string.Join(", ", arguments)}].join() + \"}}\"", use));
+            var json = $"\"{{\" + [{string.Join(", ", arguments)}].join() + \"}}\"";
+            _calls.Add((type, method, name, TakesFiles(method) ? $"$http.withFiles(() => {json})" : json, use));
         });
     }
+
+    private static bool TakesFiles(IMethodSymbol method) => method.Parameters.Any(p => p.Type.HasFiles());
 
     /// <summary>Makes the functions that call the server, and gives the C# that answers.</summary>
     private IEnumerable<string> ServerCalls(ModelJson json, string path)
@@ -187,7 +190,7 @@ internal sealed class Translator(Compilation compilation, IReadOnlyDictionary<st
             var answer = result is null ? $"{call} return null;"
                 : $"var result = {call} return json => {{ {json.Write(result, "result", use.Syntax.GetLocation())} }};";
             yield return $"    new({Js.String(address)}, typeof({type}), {found},\n"
-                + $"        static async (target, arguments) => {{ {answer} }}),\n";
+                + $"        static async (target, arguments) => {{ {answer} }}{(TakesFiles(method) ? ", takesFiles: true" : "")}),\n";
         }
 
         yield return "];\n#nullable enable\n";
@@ -467,19 +470,36 @@ internal sealed class Translator(Compilation compilation, IReadOnlyDictionary<st
     }
 
     /// <summary>What client/form.js needs to know about the type of a field. Forms.cs does the same on the server.</summary>
-    public string FieldType(ITypeSymbol type, IOperation use)
+    /// <param name="type">The type.</param>
+    /// <param name="use">Where the field is made.</param>
+    /// <param name="property">What the field is for, or null when it is for all of a row.</param>
+    public string FieldType(ITypeSymbol type, IOperation use, IPropertySymbol? property)
     {
         var (kind, value, location) = (type.Kind(), type.NotNull(), use.Syntax.GetLocation());
+        var hasSeveral = kind == Kind.List && type.ElementType().Kind() == Kind.File;
+        if (kind == Kind.File || hasSeveral)
+        {
+            // A record has its attributes on the parameter of the constructor.
+            var rule = property is null ? null : property.GetAttributes()
+                .Concat(property.ContainingType.InstanceConstructors.SelectMany(c => c.Parameters)
+                    .Where(p => p.Name == property.Name && SymbolEqualityComparer.Default.Equals(p.Type, property.Type)).SelectMany(p => p.GetAttributes()))
+                .FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "Pageside.FileTypesAttribute");
+            var accept = rule is null ? "" : $", accept: {Js.String(string.Join(",", rule.ConstructorArguments[0].Values.Select(v => v.Value)))}";
+            return Constant($"{{ input: {{ type: \"file\"{(hasSeveral ? ", multiple: true" : "")}{accept}"
+                + $"{(!hasSeveral && type.NullableAnnotation == NullableAnnotation.NotAnnotated ? ", required: true" : "")} }} }}");
+        }
+
         var (input, format) = kind switch
         {
-            Kind.Bool => ("checkbox", null),
+            // One that can be null has three choices, for radio buttons or a select.
+            Kind.Bool => (type.IsNullable() ? null : "checkbox", (string?)null),
             Kind.Integer or Kind.Long or Kind.Double or Kind.Float or Kind.Decimal => ("number", null),
             Kind.DateOnly => ("date", "yyyy-MM-dd"),
             Kind.TimeOnly => ("time", "HH:mm:ss"),
             Kind.DateTime => ("datetime-local", "yyyy-MM-ddTHH:mm:ss"),
             _ => ((string?)null, (string?)null),
         };
-        if (kind == Kind.Bool ? type.IsNullable() : input is null && kind is not (Kind.String or Kind.Guid or Kind.Enum))
+        if (input is null && kind is not (Kind.String or Kind.Guid or Kind.Enum or Kind.Bool))
         {
             Error(use, $"A field can't have the type '{type.ToDisplayString()}'.");
             return "undefined";
@@ -510,6 +530,11 @@ internal sealed class Translator(Compilation compilation, IReadOnlyDictionary<st
         if (canBeNull)
         {
             parts.Add("empty: null");
+        }
+
+        if (kind == Kind.Bool && type.IsNullable())
+        {
+            parts.Add("read: x => x === \"true\", write: String");
         }
 
         if (kind is not (Kind.String or Kind.Bool))
@@ -567,7 +592,7 @@ internal sealed class Translator(Compilation compilation, IReadOnlyDictionary<st
                     var same = string.Concat(members.Select(m => " && " + Same($"a.{m.Name}", $"b.{m.Name}", m.TypeOf(), location)));
                     Emit($"function {name}(a, b) {{\n  return a === b || (a != null && b != null{same});\n}}\n");
                 });
-            case Kind.List or Kind.Map or Kind.Set or Kind.View or Kind.Object when type.IsReferenceType:
+            case Kind.List or Kind.Map or Kind.Set or Kind.View or Kind.File or Kind.Object when type.IsReferenceType:
                 return "net.equals";
             default:
                 Error(location, $"The browser can't tell if two '{type.ToDisplayString()}' are the same.");
@@ -584,7 +609,7 @@ internal sealed class Translator(Compilation compilation, IReadOnlyDictionary<st
     public string? Key(ITypeSymbol type, Location location)
     {
         var kind = type.Kind();
-        if (kind.IsPlain() || kind is Kind.Double or Kind.Float || (kind == Kind.Object && type.IsReferenceType && !type.IsRecord && !type.IsAnonymousType))
+        if (kind.IsPlain() || kind is Kind.Double or Kind.Float or Kind.File || (kind == Kind.Object && type.IsReferenceType && !type.IsRecord && !type.IsAnonymousType))
         {
             return null;
         }

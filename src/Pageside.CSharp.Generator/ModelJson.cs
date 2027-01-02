@@ -155,6 +155,8 @@ internal sealed class ModelJson(Translator translator, HashSet<ISymbol> used)
                 return $"json.WriteStringValue({value}.Ticks.ToString(global::System.Globalization.CultureInfo.InvariantCulture));";
             case Kind.List or Kind.Map or Kind.Set or Kind.Tuple or Kind.Pair or Kind.Object:
                 return $"{Method(type)}(json, {value});";
+            // A file only goes from the browser. What a form begins with can have a place for one, with nothing there yet.
+            case Kind.File: return "json.WriteNullValue();";
             default:
                 translator.Error(use ?? type.Locations.FirstOrDefault() ?? Location.None, $"'{type.ToDisplayString()}' can't be sent to the browser.");
                 return "";

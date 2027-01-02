@@ -10,7 +10,7 @@ namespace Pageside.CSharp.Generator;
 internal enum Kind
 {
     Bool, Char, Integer, Long, Double, Float, Decimal, String, Guid, Enum, DateOnly, TimeOnly, DateTime, DateTimeOffset, TimeSpan,
-    View, List, Map, Set, Pair, Tuple, Object, Other,
+    View, List, Map, Set, Pair, Tuple, File, Object, Other,
 }
 
 internal static class Types
@@ -74,6 +74,7 @@ internal static class Types
             },
             "System.Collections.Immutable" when type.Name is "ImmutableArray" or "ImmutableList" => Generator.Kind.List,
             "Pageside.CSharp" when type.Name == "View" => Generator.Kind.View,
+            "Microsoft.AspNetCore.Http" when type.Name == "IFormFile" => Generator.Kind.File,
             var space when space is null || space == "System" || space.StartsWith("System.") => Generator.Kind.Other,
             _ => type.TypeKind is TypeKind.Class or TypeKind.Struct or TypeKind.Interface ? Generator.Kind.Object : Generator.Kind.Other,
         };
@@ -108,6 +109,18 @@ internal static class Types
     public static ITypeSymbol ElementType(this ITypeSymbol type) => type is IArrayTypeSymbol array
         ? array.ElementType
         : ((INamedTypeSymbol)type).TypeArguments.Last();
+
+    /// <summary>Whether there can be a file in a value, which JSON has no way to write.</summary>
+    public static bool HasFiles(this ITypeSymbol type) => HasFiles(type, new(SymbolEqualityComparer.Default));
+
+    private static bool HasFiles(ITypeSymbol type, HashSet<ISymbol> seen) => type.Kind() switch
+    {
+        Generator.Kind.File => true,
+        Generator.Kind.List or Generator.Kind.Set => HasFiles(type.ElementType(), seen),
+        Generator.Kind.Map or Generator.Kind.Pair or Generator.Kind.Tuple => ((INamedTypeSymbol)type.NotNull()).TypeArguments.Any(t => HasFiles(t, seen)),
+        Generator.Kind.Object => seen.Add(type) && type.NotNull().Data().Any(m => HasFiles(m.TypeOf(), seen)),
+        _ => false,
+    };
 
     /// <summary>Whether two values are the same exactly when <c>===</c> says so.</summary>
     public static bool IsPlain(this Kind kind) => kind is Generator.Kind.Bool or Generator.Kind.Char or Generator.Kind.Integer

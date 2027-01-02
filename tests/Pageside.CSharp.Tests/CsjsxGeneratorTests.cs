@@ -147,6 +147,8 @@ public class CsjsxGeneratorTests
     [InlineData("return Row(n.Value);", "n.Value")]
     [InlineData("return <p>{For(() => l.Value, i => { var x = i + n.Value; return <b>{x}</b>; })}</p>;", "n.Value")]
     [InlineData("var x = form.Message; return <p>{x}</p>;", "form.Message")]
+    [InlineData("var x = rows.Rows.Count; return <p>{x}</p>;", "rows.Rows")]
+    [InlineData("var x = rows.Rows[0].Index; return <p>{x}</p>;", "rows.Rows[0].Index")]
     [InlineData("View Now() { var x = n.Value; return <b>{x}</b>; } return <p><Now /></p>;", "n.Value")]
     public void A_signal_that_is_read_outside_the_markup_is_a_warning(string body, string read)
     {
@@ -206,6 +208,7 @@ public class CsjsxGeneratorTests
                     var n = Signal(0);
                     var l = Signal(new List<int> { 1 });
                     var form = Form(model, "");
+                    var rows = Form(new { Names = new List<string> { "a" } }, "").List(m => m.Names);
                     {{body}}
                 }
                 static View Row(int n) => <b>{n}</b>;

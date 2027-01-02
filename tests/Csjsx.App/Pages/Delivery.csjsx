@@ -1,0 +1,52 @@
+namespace CsjsxApp.Pages;
+
+public static class Delivery
+{
+    [Client]
+    public static View Page(DeliveryModel model, Shop shop)
+    {
+        var form = Form(model.Start, "It could not be sent.");
+        var parcels = form.List(d => d.Parcels);
+        var answer = Signal("");
+
+        return <main>
+            <h1>Delivery</h1>
+            <form {...form.Element(async delivery => answer.Value = await shop.Deliver(delivery))}>
+                <Entry label="City" field={form.Field(d => d.Address.City)} />
+                {For(() => parcels.Rows, parcel => <Edit parcel={parcel} />)}
+                <p {...parcels.Error}>{parcels.Message}</p>
+                <button {...parcels.AddButton(() => new Parcel(0, "", null, Shelf.Bottom, []))}>Add a parcel</button>
+                <p {...form.Error}>{form.Message}</p>
+                <button>{form.IsSending ? "Sending" : "Send"}</button>
+                <button type="reset">Undo</button>
+            </form>
+            <button onclick={() => parcels.Add(new Parcel(9, "Extra", 9, Shelf.Top, ["c"]))}>Add another</button>
+            <button onclick={() => parcels.Rows[0].Remove()}>Remove the first</button>
+            <p id="now">{form.Value.Address.City} {parcels.Rows.Count} {form.Value.Parcels.Sum(p => p.Count ?? 0)}</p>
+            <p role="status">{answer}</p>
+        </main>;
+    }
+
+    static View Edit(FormRow<Parcel> parcel)
+    {
+        var shelf = parcel.Field(p => p.Shelf);
+        var notes = parcel.List(p => p.Notes);
+        return <section aria-label={$"Parcel {parcel.Index + 1}"}>
+            <Entry label="Text" field={parcel.Field(p => p.Text)} />
+            <Entry label="Count" field={parcel.Field(p => p.Count)} />
+            {For(() => Enum.GetValues<Shelf>(), s => <span>
+                <input {...shelf.Radio(s).Input} />
+                <label {...shelf.Radio(s).Label}>{s.ToString()}</label>
+            </span>)}
+            {For(() => notes.Rows, note => <Entry label="Note" field={note.Field(n => n)} />)}
+            <button {...notes.AddButton(() => "")}>Add a note</button>
+            <button {...parcel.RemoveButton}>Remove {parcel.Value.Text}</button>
+        </section>;
+    }
+
+    static View Entry(string label, Field field) => <div>
+        <label {...field.Label}>{label}</label>
+        <input {...field.Input} />
+        <p {...field.Error}>{field.Message}</p>
+    </div>;
+}

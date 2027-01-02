@@ -1,0 +1,49 @@
+namespace CsjsxApp.Pages;
+
+public static class Upload
+{
+    [Client]
+    public static View Page(UploadModel model, Shop shop)
+    {
+        var form = Form(model.Start, "It could not be sent.");
+        var photo = form.Field(u => u.Photo);
+        var files = form.Field(u => u.Files);
+        var attachments = form.List(u => u.Attachments);
+        var answer = Signal("");
+
+        async Task Measure()
+        {
+            if (photo.Value is { } file) answer.Value = $"{await shop.Measure(file, 2)}";
+        }
+
+        return <main>
+            <h1>Upload</h1>
+            <form {...form.Element(async upload => answer.Value = await shop.Store(upload))}>
+                <Entry label="Text" field={form.Field(u => u.Text)} />
+                <Entry label="Photo" field={photo} />
+                <Entry label="Files" field={files} />
+                <ul>{For(() => files.Value, file => <li>
+                    {file.FileName} {file.Length} {file.ContentType}
+                    <button type="button" onclick={() => files.Value = files.Value.Where(f => f != file).ToList()}>Leave out {file.FileName}</button>
+                </li>)}</ul>
+                {For(() => attachments.Rows, row => <div>
+                    <Entry label="Note" field={row.Field(a => a.Note)} />
+                    <Entry label="Attachment" field={row.Field(a => a.File)} />
+                </div>)}
+                <button {...attachments.AddButton(() => new Attachment("", null))}>Attach</button>
+                <p {...form.Error}>{form.Message}</p>
+                <button>{form.IsSending ? "Sending" : "Send"}</button>
+                <button type="reset">Undo</button>
+            </form>
+            <button onclick={Measure}>Measure</button>
+            <p id="now">{photo.Value?.FileName ?? "none"} {files.Value.Count}</p>
+            <p role="status">{answer}</p>
+        </main>;
+    }
+
+    static View Entry(string label, Field field) => <div>
+        <label {...field.Label}>{label}</label>
+        <input {...field.Input} />
+        <p {...field.Error}>{field.Message}</p>
+    </div>;
+}

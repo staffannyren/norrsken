@@ -385,9 +385,9 @@ function spread(node, hole, own, hydrating) {
       } else if (own.includes(attributeName(name).toLowerCase())) continue
       // The server can't choose in a <select>.
       else if (first && (name !== 'value' || node.localName !== 'select')) {
-        if (name === 'value' || name === 'checked') fields.push(node)
+        if (isContent(name)) fields.push(node)
       } else if (value === before[name]) continue
-      else if (name === 'value' || name === 'checked') setProperty(node, name, value)
+      else if (isContent(name)) setProperty(node, name, value)
       else if (value == null || value === false) node.removeAttribute(attributeName(name))
       else setAttribute(node, attributeName(name), value === true ? '' : value)
     }
@@ -395,6 +395,9 @@ function spread(node, hole, own, hydrating) {
     first = false
   })
 }
+
+/** Whether it is what the user has written or chosen, which only the element itself knows, and not its attributes. */
+const isContent = name => name === 'value' || name === 'checked' || name === 'files'
 
 const attributeName = name => name === 'htmlFor' ? 'for' : name
 

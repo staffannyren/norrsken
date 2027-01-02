@@ -2,11 +2,13 @@ using System.Buffers;
 using System.Collections;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Unicode;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -37,14 +39,17 @@ public sealed class ServerAttribute : Attribute;
 /// <param name="type">The class that the page uses, marked <see cref="ServerAttribute"/>.</param>
 /// <param name="method">The method, which the class can have inherited.</param>
 /// <param name="run">Calls it, and returns what writes the result as JSON.</param>
+/// <param name="takesFiles">Whether there can be files in its arguments.</param>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public sealed class ServerCall(string address, Type type, MethodInfo method, Func<object, object?[], Task<Action<Utf8JsonWriter>?>> run)
+public sealed class ServerCall(
+    string address, Type type, MethodInfo method, Func<object, object?[], Task<Action<Utf8JsonWriter>?>> run, bool takesFiles = false)
 {
     // What the browser sends doesn't depend on the app's own settings for JSON.
     private static readonly JsonSerializerOptions s_read = new(JsonSerializerDefaults.Web)
     {
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
+        Converters = { new FileConverter() },
     };
 
     private static readonly JsonWriterOptions s_write = new() { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
@@ -66,21 +71,23 @@ public sealed class ServerCall(string address, Type type, MethodInfo method, Fun
 
     internal async Task AnswerAsync(HttpContext context)
     {
-        if (!IsFromApp(context.Request))
+        // With files it is sent as a form. A form on another site can't send JSON, but it can send files. What it can't send is a header
+        // of its own, and a script there has to ask the app first.
+        var isForm = takesFiles && context.Request.ContentType?.StartsWith("multipart/form-data", StringComparison.OrdinalIgnoreCase) == true;
+        if (!IsFromApp(context.Request) || (isForm && !context.Request.Headers.ContainsKey("X-Requested-With")))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             return;
         }
 
-        // A form on another site can't send this type.
-        if (!context.Request.HasJsonContentType())
+        if (!isForm && !context.Request.HasJsonContentType())
         {
             context.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
             return;
         }
 
         context.Response.Headers.CacheControl = "no-store";
-        if (await ReadAsync(context) is not { } arguments)
+        if (await ReadAsync(context, isForm) is not { } arguments)
         {
             await Results.Problem("The arguments are missing or can't be read.", statusCode: StatusCodes.Status400BadRequest).ExecuteAsync(context);
             return;
@@ -159,11 +166,16 @@ public sealed class ServerCall(string address, Type type, MethodInfo method, Fun
     }
 
     /// <summary>The arguments, or null when they aren't what the method takes.</summary>
-    private async Task<object?[]?> ReadAsync(HttpContext context)
+    private async Task<object?[]?> ReadAsync(HttpContext context, bool isForm)
     {
         try
         {
-            using var body = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
+            var form = isForm ? await context.Request.ReadFormAsync(context.RequestAborted) : null;
+            using var body = form is not null
+                ? JsonDocument.Parse(form["arguments"].ToString())
+                : await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
+            // Nothing below waits for anything, so it is all on this thread.
+            FileConverter.Files = form?.Files;
             var arguments = new object?[_parameters.Length];
             for (var i = 0; i < arguments.Length; i++)
             {
@@ -200,10 +212,29 @@ public sealed class ServerCall(string address, Type type, MethodInfo method, Fun
 
             return arguments;
         }
-        catch (JsonException)
+        catch (Exception e) when (e is JsonException or InvalidDataException or IOException and not BadHttpRequestException)
         {
+            // The last two are for a form that isn't one, or that ends too early. One that is too large has an answer of its own.
             return null;
         }
+        finally
+        {
+            FileConverter.Files = null;
+        }
+    }
+
+    /// <summary>A file is its number in the JSON, and comes after it in the form.</summary>
+    private sealed class FileConverter : JsonConverter<IFormFile>
+    {
+        /// <summary>The files in the form that is read now.</summary>
+        [ThreadStatic]
+        public static IFormFileCollection? Files;
+
+        public override IFormFile Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var number)
+                && Files?.GetFile(number.ToString(CultureInfo.InvariantCulture)) is { } file ? file : throw new JsonException();
+
+        public override void Write(Utf8JsonWriter writer, IFormFile value, JsonSerializerOptions options) => throw new NotSupportedException();
     }
 
     private sealed record Parameter(
@@ -285,7 +316,7 @@ internal sealed class CallValidation(IServiceProvider services)
     /// <summary>Checks everything in an object or a list.</summary>
     public void CheckInside(string path, object? value, int depth = 0)
     {
-        if (IsFull || value is null or string || depth > MaxDepth)
+        if (IsFull || value is null or string or IFormFile || depth > MaxDepth)
         {
             return;
         }

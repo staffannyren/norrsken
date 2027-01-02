@@ -54,7 +54,7 @@ app.MapServerCalls();
 
 **Protect the methods.** Anyone who can reach the app can call them with any values, and what protects the page doesn't protect
 them. Put `[Authorize]` on the class or the method, and check that the user may change the very order that `id` points to. Pageside
-stops calls from other websites, and methods that no page calls can't be reached.
+stops calls from other websites, also with files, and methods that no page calls can't be reached.
 
 During development, the log lists the methods that anyone can call when the app starts. Put `[AllowAnonymous]` on those that are meant for
 everyone, and they are left out. So are all of them if the app has a `FallbackPolicy`.
@@ -118,7 +118,107 @@ The whole example is on `/orders/new` in the sample app, in [`New.csjsx`](../sam
 - You can just as well send to an API with `HttpClient`. Call `EnsureSuccessStatusCode`, and the errors from
   `Results.ValidationProblem` are shown at the fields.
 - The form needs JavaScript. What is sent before the page is ready is kept, and sent when it is.
-- Radio buttons, files and fields for the rows of a list have no support of their own yet.
+- A field can be in an object in another: `form.Field(order => order.Address.City)`. That object can't be null when the form begins.
+
+### Radio buttons
+
+`field.Radio` gives one of the buttons for a field, with a label of its own. The error is about all of them, so the field also has
+`Group`, for the element around them:
+
+```csharp
+var delivery = form.Field(order => order.Delivery);
+…
+<fieldset {...delivery.Group}>
+    <legend>Delivery</legend>
+    {For(() => Enum.GetValues<Delivery>(), way => <div>
+        <input {...delivery.Radio(way).Input} />
+        <label {...delivery.Radio(way).Label}>{way.ToString()}</label>
+    </div>)}
+    <p {...delivery.Error}>{delivery.Message}</p>
+</fieldset>
+```
+
+- It works for all types that a field can have, such as an enum, text and numbers.
+- Use a type that can be null, such as `Delivery?`, when nothing should be chosen from the start. A `bool?` is for yes or no. Then
+  `[Required]` makes the user choose, and `Radio(null)` is a button for none of them.
+
+### The rows of a list
+
+`form.List` gives the rows of a list, and each row has fields just as the form has:
+
+```csharp
+public record NewOrder(
+    string Customer,
+    [MinLength(1, ErrorMessage = "Add a row.")] IReadOnlyList<Line> Lines);
+
+public record Line(string Product, [Range(1, 99, ErrorMessage = "Between 1 and 99.")] int Count);
+
+// In the page
+var lines = form.List(order => order.Lines);
+…
+{For(() => lines.Rows, line => <LineFields line={line} />)}
+<p {...lines.Error}>{lines.Message}</p>
+<button {...lines.AddButton(() => new Line("", 1))}>Add a row</button>
+
+static View LineFields(FormRow<Line> line)
+{
+    var count = line.Field(l => l.Count);
+    return <fieldset>
+        <legend>Row {line.Index + 1}</legend>
+        <label {...count.Label}>Count</label>
+        <input {...count.Input} />
+        <p {...count.Error}>{count.Message}</p>
+        …
+        <button {...line.RemoveButton}>Remove row {line.Index + 1}</button>
+    </fieldset>;
+}
+```
+
+- An error such as `order.Lines[0].Count` is shown at that field in that row. One about the list itself ends up in `lines.Message`.
+- When a row is removed, the others keep what is filled in. The focus moves to the button in the next row, or to the first field in a
+  row that is added. `lines.Add(…)` and `line.Remove()` do the same from your own code, but adding then leaves the focus where it is.
+- `line.Value` and `form.Value` have what is filled in now, so `{form.Value.Lines.Sum(l => l.Count)}` is always right.
+- A row can have a list of its own, with `line.List`. When a row is only a text or a number, its field is `line.Field(text => text)`.
+- If the method finds an error in a row, the name is as in C#: `new ValidationResult("It is sold out.", [$"Lines[{i}].Product"])`.
+
+There is a whole example in [`Delivery.csjsx`](../tests/Csjsx.App/Pages/Delivery.csjsx).
+
+### Files
+
+A field for an `IFormFile`, or a list of them, lets the user choose files. They are sent together with the rest of the form:
+
+```csharp
+public record NewReceipt(
+    [Required(ErrorMessage = "Choose a file.")]
+    [MaxFileSize(5_000_000, ErrorMessage = "The file can be at most 5 MB.")]
+    [FileTypes(".pdf", "image/*", ErrorMessage = "Choose a PDF or a picture.")] IFormFile? File,
+    string Note);
+
+// In the class marked [Server]
+public async Task Add(NewReceipt receipt)
+{
+    await using var file = File.Create(Path.Combine(folder, $"{Guid.NewGuid()}"));
+    await receipt.File!.CopyToAsync(file);
+}
+
+// In the page
+var form = Form(new NewReceipt(null, ""), "It could not be saved. Try again.");
+var file = form.Field(receipt => receipt.File);
+…
+<input {...file.Input} />
+```
+
+- `MaxFileSize` and `FileTypes` are checked on the server, and the errors are shown at the field. In a list, they are about each file.
+  Use `[MaxLength(3)]` for how many files there can be. The browser also gets the types, and suggests such files to the user.
+- **A request can be at most 30 MB**, all files together, unless the app says something else. Put `[RequestSizeLimit(100_000_000)]` on the
+  method to change that. What is larger never gets to the rules, so the user then reads the general message of the form.
+- **Don't trust a file.** Its name and type are what the browser says, and anyone can send something else. Save it with a name of your
+  own, and look at what is in it when it matters.
+- The page can read `FileName`, `Length` and `ContentType` of the files in `file.Value`, for example to list them.
+- A method can also take files directly, such as `Task Add(int id, IFormFile file)`.
+- How much has been sent can't be shown yet.
+
+There is a whole example in [`Upload.csjsx`](../tests/Csjsx.App/Pages/Upload.csjsx).
 
 ## HttpClient
 
@@ -133,7 +233,8 @@ using var answer = await http.PostAsJsonAsync("/api/orders", order);
 ```
 
 - There are `GetFromJsonAsync`, `GetStringAsync`, `GetAsync`, `PostAsJsonAsync`, `PutAsJsonAsync`, `PatchAsJsonAsync`,
-  `DeleteAsync` and `ReadFromJsonAsync`, with the address as text. There are no headers of your own and no files yet.
+  `DeleteAsync` and `ReadFromJsonAsync`, with the address as text. There are no headers of your own and no files yet. Send files with
+  [a method of your own](#files) instead.
 - The browser makes the call. The user is signed in when it goes to your own app, and other servers must allow the page with CORS.
 - JSON is read and written as with `JsonSerializerOptions.Web`, and `decimal` and `long` are exact. `[JsonPropertyName]`,
   `[JsonIgnore]` and `JsonStringEnumConverter` on an enum are followed, but no other converters.

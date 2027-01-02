@@ -113,6 +113,67 @@ public sealed class ServerCallTests(WebApplicationFactory<Program> app) : IClass
         Assert.Equal(HttpStatusCode.NotFound, (await Call("Shop.DisposeAsync", "{}")).StatusCode);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "X-Requested-With", "XMLHttpRequest")]
+    // A form on another site can send the same, but no header of its own. An old browser doesn't tell where it comes from either.
+    [InlineData(HttpStatusCode.Forbidden, "X-Other", "")]
+    [InlineData(HttpStatusCode.Forbidden, "X-Requested-With", "XMLHttpRequest", "Sec-Fetch-Site", "cross-site")]
+    [InlineData(HttpStatusCode.Forbidden, "X-Requested-With", "XMLHttpRequest", "Origin", "https://evil.test")]
+    public async Task Other_sites_can_not_send_files(HttpStatusCode expected, params string[] headers)
+    {
+        var response = await Send("Upload/Shop.Measure", """{ "file": 0, "times": 3 }""", headers, "abcd");
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(expected == HttpStatusCode.OK ? "\"12\"" : "", await Text(response));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "Upload/Shop.Measure", """{ "file": 0 }""")]
+    [InlineData(HttpStatusCode.BadRequest, "Upload/Shop.Measure", """{ "file": 1 }""")]
+    [InlineData(HttpStatusCode.BadRequest, "Upload/Shop.Measure", """{ "file": "0" }""")]
+    [InlineData(HttpStatusCode.BadRequest, "Upload/Shop.Measure", """{ "file": {} }""")]
+    [InlineData(HttpStatusCode.BadRequest, "Upload/Shop.Measure", """{ "file": null }""")]
+    [InlineData(HttpStatusCode.BadRequest, "Upload/Shop.Measure", "")]
+    // It doesn't take files, so there is no reason to read a form.
+    [InlineData(HttpStatusCode.UnsupportedMediaType, "Shop.Get", """{ "id": 1 }""")]
+    public async Task Only_a_file_that_is_there_is_taken(HttpStatusCode expected, string method, string arguments)
+    {
+        Assert.Equal(expected, (await Send(method, arguments, ["X-Requested-With", "x"], "abcd")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("multipart/form-data", "x")]
+    [InlineData("multipart/form-data; boundary=b", "x")]
+    [InlineData("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name=\"arguments\"\r\n\r\n{ \"file\"")]
+    public async Task A_form_that_can_not_be_read_is_refused(string type, string body)
+    {
+        var response = await Call("Upload/Shop.Measure", body, request =>
+        {
+            request.Headers.Add("X-Requested-With", "x");
+            request.Content!.Headers.ContentType = MediaTypeHeaderValue.Parse(type);
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("a.png", "image/png", "ok", null)]
+    [InlineData("a.png", "IMAGE/PNG; x=y", "ok", null)]
+    [InlineData("a.png", "text/plain", "ok", "Photo must be one of these types: image/*.")]
+    [InlineData("a.png", null, "ok", "Photo must be one of these types: image/*.")]
+    [InlineData("a.png", "imagery/png", "ok", "Photo must be one of these types: image/*.")]
+    public async Task The_rules_for_a_file_are_checked(string name, string? type, string text, string? error)
+    {
+        using var content = new MultipartFormDataContent { { new StringContent("""{ "upload": { "text": "", "photo": 0, "files": [], "attachments": [] } }"""), "arguments" } };
+        var file = new StringContent(text);
+        file.Headers.ContentType = type is null ? null : MediaTypeHeaderValue.Parse(type);
+        content.Add(file, "0", name);
+        var response = await Call("Upload/Shop.Store", "", request => (request.Content, _) = (content, request.Headers.TryAddWithoutValidation("X-Requested-With", "x")));
+
+        Assert.Equal(error is null ? HttpStatusCode.OK : HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(error ?? "a.png (ok)", await Text(response));
+    }
+
     [Fact]
     public async Task A_method_can_be_for_those_who_have_logged_in()
     {
@@ -200,6 +261,25 @@ public sealed class ServerCallTests(WebApplicationFactory<Program> app) : IClass
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/calls", Cancellation)).StatusCode);
     }
 
+    [Fact]
+    public async Task A_method_can_say_how_large_a_request_can_be()
+    {
+        // ASP.NET Core follows the attribute itself, but not in the server that the other tests use.
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ApplicationName = typeof(Program).Assembly.GetName().Name });
+        builder.WebHost.UseSetting(WebHostDefaults.ServerUrlsKey, "http://127.0.0.1:0");
+        builder.Services.AddPageside();
+        builder.Services.AddSingleton<Stock>();
+        await using var other = builder.Build();
+        other.MapServerCalls();
+        await other.StartAsync(Cancellation);
+        using var client = new HttpClient { BaseAddress = new(other.Urls.Single()) };
+
+        Assert.Equal(HttpStatusCode.OK, (await Measure("abcd")).StatusCode);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await Measure(new('x', 2_000))).StatusCode);
+
+        Task<HttpResponseMessage> Measure(string file) => Send("Upload/Shop.Measure", """{ "file": 0 }""", ["X-Requested-With", "x"], file, client);
+    }
+
     [Theory]
     [InlineData("", true)]
     [InlineData("all", false)]
@@ -260,13 +340,23 @@ public sealed class ServerCallTests(WebApplicationFactory<Program> app) : IClass
 
     private async Task<HttpResponseMessage> Call(string method, string body, Action<HttpRequestMessage>? change = null, HttpClient? client = null)
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/pageside/Calls/{method}")
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/pageside/{(method.Contains('/') ? method : $"Calls/{method}")}")
         {
             Content = new StringContent(body, Encoding.UTF8, new MediaTypeHeaderValue("application/json")),
         };
         change?.Invoke(request);
         return await (client ?? app.CreateClient()).SendAsync(request, Cancellation);
     }
+
+    /// <summary>Sends a file with the number 0, as the page does.</summary>
+    private Task<HttpResponseMessage> Send(string method, string arguments, string[] headers, string file, HttpClient? client = null) => Call(method, "", request =>
+    {
+        request.Content = new MultipartFormDataContent { { new StringContent(arguments), "arguments" }, { new StringContent(file), "0", "a.txt" } };
+        foreach (var header in headers.Chunk(2))
+        {
+            request.Headers.Add(header[0], header[1]);
+        }
+    }, client);
 
     private static Task<string> Text(HttpResponseMessage response) => response.Content.ReadAsStringAsync(Cancellation);
 }

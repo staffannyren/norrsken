@@ -1,0 +1,56 @@
+namespace CsjsxApp.Pages;
+
+public static class Choices
+{
+    [Client]
+    public static View Page(ChoicesModel model, Shop shop)
+    {
+        var form = Form(new CsjsxApp.Choices(Shelf.Bottom, null, "", null, 0.50m), "It could not be sent.");
+        var shelf = form.Field(c => c.Shelf);
+        var other = form.Field(c => c.Other);
+        var name = form.Field(c => c.Name);
+        var gift = form.Field(c => c.IsGift);
+        var share = form.Field(c => c.Share);
+        var answer = Signal("");
+
+        return <main>
+            <h1>Choices</h1>
+            <form {...form.Element(async choices => answer.Value = await shop.Choose(choices))}>
+                <Group label="Shelf" field={shelf}>
+                    {For(() => Enum.GetValues<Shelf>(), s => <Choice label={s.ToString()} radio={shelf.Radio(s)} />)}
+                </Group>
+                <Group label="Other" field={other}>
+                    <Choice label="None" radio={other.Radio(null)} />
+                    {For(() => Enum.GetValues<Shelf>(), s => <Choice label={s.ToString()} radio={other.Radio(s)} />)}
+                </Group>
+                <Group label="Name" field={name}>
+                    {For(() => model.Names, n => <Choice label={n} radio={name.Radio(n)} />)}
+                </Group>
+                <Group label="Gift" field={gift}>
+                    <Choice label="Yes" radio={gift.Radio(true)} />
+                    <Choice label="No" radio={gift.Radio(false)} />
+                </Group>
+                <Group label="Share" field={share}>
+                    <Choice label="Half" radio={share.Radio(0.5m)} />
+                    <Choice label="All" radio={share.Radio(1)} />
+                </Group>
+                <button>Send</button>
+                <button type="reset">Undo</button>
+            </form>
+            <button onclick={() => { shelf.Value = Shelf.Top; gift.Value = false; }}>Change</button>
+            <p id="now">{shelf.Value} {other.Value} {name.Value} {gift.Value is { } isGift ? isGift ? "yes" : "no" : "?"} {share.Value}</p>
+            <p role="status">{answer}</p>
+        </main>;
+    }
+
+    static View Group(string label, Field field, View children) => <fieldset {...field.Group}>
+        <legend>{label}</legend>
+        {children}
+        <p {...field.Error}>{field.Message}</p>
+    </fieldset>;
+
+    static View Choice(string label, RadioButton radio) => <div>
+        <input {...radio.Input} />
+        <label {...radio.Label}>{label}</label>
+    </div>;
+}

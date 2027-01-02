@@ -224,6 +224,273 @@ public sealed class FormTests(BrowserFixture fixture)
         Assert.False(await weight.EvaluateAsync<bool>("field => field.validity.badInput"));
     }
 
+    [Fact]
+    public async Task Radio_buttons_choose_a_value_of_any_type()
+    {
+        await using var visit = await Visit.Open(fixture, "Cases", "/choices");
+        var page = visit.Page;
+        var (now, status) = (page.Locator("#now"), page.GetByRole(AriaRole.Status));
+        await Expect(Radio(page, "Shelf", "Bottom")).ToBeCheckedAsync();
+        await Expect(Radio(page, "Other", "None")).ToBeCheckedAsync();
+        // 0.50 and 0.5 are the same amount.
+        await Expect(Radio(page, "Share", "Half")).ToBeCheckedAsync();
+        await Expect(page.GetByRole(AriaRole.Radio, new() { Checked = true })).ToHaveCountAsync(3);
+
+        await page.GetByText("Two words").ClickAsync();
+        await Radio(page, "Shelf", "Bottom").PressAsync("ArrowUp");
+        await Radio(page, "Other", "Bottom").CheckAsync();
+        await Radio(page, "Gift", "Yes").CheckAsync();
+        await Radio(page, "Share", "All").CheckAsync();
+        await Expect(now).ToHaveTextAsync("Top Bottom Two words yes 1");
+        await visit.Button("Send").ClickAsync();
+        await Expect(status).ToHaveTextAsync("Choices { Shelf = Top, Other = Bottom, Name = Two words, IsGift = True, Share = 100 }");
+
+        // Only one in each group is chosen, whoever chooses it.
+        await visit.Button("Change").ClickAsync();
+        await Expect(Radio(page, "Gift", "No")).ToBeCheckedAsync();
+        await Expect(page.GetByRole(AriaRole.Radio, new() { Checked = true })).ToHaveCountAsync(5);
+        await visit.Button("Undo").ClickAsync();
+        await Expect(now).ToHaveTextAsync("Bottom ? 0.50");
+        await Expect(page.GetByRole(AriaRole.Radio, new() { Checked = true })).ToHaveCountAsync(3);
+        await Expect(Radio(page, "Shelf", "Bottom")).ToBeCheckedAsync();
+    }
+
+    [Fact]
+    public async Task An_error_about_radio_buttons_belongs_to_the_group()
+    {
+        await using var context = await Context("Cases");
+        var page = await Open(context, "/choices");
+        await Click(page, "Send");
+
+        await Expect(Group(page, "Other")).ToHaveAccessibleDescriptionAsync("Choose another.");
+        await Expect(Group(page, "Other")).ToHaveAttributeAsync("aria-invalid", "true");
+        await Expect(Group(page, "Gift")).ToHaveAccessibleDescriptionAsync("Yes or no?");
+        await Expect(Group(page, "Shelf")).ToHaveAccessibleDescriptionAsync("");
+        // The one that is chosen has the focus, as when the user comes there with Tab.
+        await Expect(Radio(page, "Other", "None")).ToBeFocusedAsync();
+
+        await Radio(page, "Other", "Top").CheckAsync();
+        await Expect(page.GetByText("Choose another.")).ToHaveCountAsync(0);
+        await Click(page, "Send");
+        await Expect(Radio(page, "Name", "Åsa")).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task A_radio_button_that_is_chosen_before_the_page_is_ready_is_not_lost()
+    {
+        var isChosen = new TaskCompletionSource();
+        await using var visit = await Visit.Open(fixture, "Cases", "/choices", async route =>
+        {
+            await isChosen.Task;
+            await route.ContinueAsync();
+        });
+        await Radio(visit.Page, "Shelf", "Top").CheckAsync();
+        await Radio(visit.Page, "Name", "100%").CheckAsync();
+        isChosen.SetResult();
+
+        await Expect(visit.Page.Locator("#now")).ToHaveTextAsync("Top 100% ? 0.50");
+        await Expect(Radio(visit.Page, "Shelf", "Top")).ToBeCheckedAsync();
+    }
+
+    [Fact]
+    public async Task Rows_in_a_list_can_be_filled_in_added_and_removed()
+    {
+        await using var visit = await Visit.Open(fixture, "Cases", "/delivery");
+        var page = visit.Page;
+        var (now, status) = (page.Locator("#now"), page.GetByRole(AriaRole.Status));
+        await Expect(now).ToHaveTextAsync("Umeå 3 6");
+        await page.GetByLabel("City").FillAsync("Luleå");
+        await Parcel(page, 1).GetByLabel("Text").FillAsync("Uno");
+        await Parcel(page, 2).GetByLabel("Top").CheckAsync();
+        await Parcel(page, 2).GetByLabel("Note").Nth(1).FillAsync("bee");
+        await Parcel(page, 3).GetByLabel("Count").FillAsync("5");
+        await Expect(now).ToHaveTextAsync("Luleå 3 8");
+
+        // The others keep what is filled in, and the focus moves to the same button in the next row.
+        await visit.Button("Remove Uno").ClickAsync();
+        await Expect(now).ToHaveTextAsync("Luleå 2 7");
+        await Expect(visit.Button("Remove Two")).ToBeFocusedAsync();
+        await Expect(Parcel(page, 1).GetByLabel("Top")).ToBeCheckedAsync();
+        await Expect(Parcel(page, 2).GetByLabel("Top")).ToBeCheckedAsync();
+        await Expect(Parcel(page, 2).GetByLabel("Count")).ToHaveValueAsync("5");
+
+        // A new row begins with its first field.
+        await visit.Button("Add a parcel").ClickAsync();
+        await Expect(Parcel(page, 3).GetByLabel("Text")).ToBeFocusedAsync();
+        await page.Keyboard.TypeAsync("New");
+        await Parcel(page, 3).GetByLabel("Count").FillAsync("7");
+        await Parcel(page, 3).GetByRole(AriaRole.Button, new() { Name = "Add a note" }).ClickAsync();
+        await Expect(Parcel(page, 3).GetByLabel("Note")).ToBeFocusedAsync();
+        await page.Keyboard.TypeAsync("n");
+        await visit.Button("Send").ClickAsync();
+        // What has no field is sent as it was.
+        await Expect(status).ToHaveTextAsync(
+            """{"Address":{"Street":"Storgatan 1","City":"Lule\u00E5"},"Parcels":["""
+            + """{"Id":2,"Text":"Two","Count":2,"Shelf":0,"Notes":["a","bee"]},{"Id":3,"Text":"Three","Count":5,"Shelf":0,"Notes":[]},"""
+            + """{"Id":0,"Text":"New","Count":7,"Shelf":1,"Notes":["n"]}]}""");
+
+        // The last row has none after it, and the only one has none at all.
+        await visit.Button("Remove New").ClickAsync();
+        await Expect(visit.Button("Remove Three")).ToBeFocusedAsync();
+        await visit.Press("Enter", "Enter");
+        await Expect(visit.Button("Add a parcel")).ToBeFocusedAsync();
+        await Expect(now).ToHaveTextAsync("Luleå 0 0");
+
+        // The page can add and remove too, and then the focus is not its business.
+        await visit.Button("Undo").ClickAsync();
+        await Expect(now).ToHaveTextAsync("Umeå 3 6");
+        await visit.Button("Add another").ClickAsync();
+        await Expect(Parcel(page, 4).GetByLabel("Note")).ToHaveValueAsync("c");
+        await Expect(visit.Button("Add another")).ToBeFocusedAsync();
+        await visit.Button("Remove the first").ClickAsync();
+        await Expect(now).ToHaveTextAsync("Umeå 3 14");
+        await Expect(visit.Button("Remove the first")).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task An_error_in_a_row_is_shown_at_its_field()
+    {
+        await using var context = await Context("Cases");
+        var page = await Open(context, "/delivery");
+        await page.GetByLabel("City").FillAsync("");
+        await Parcel(page, 2).GetByLabel("Count").FillAsync("10");
+        await Parcel(page, 3).GetByLabel("Text").FillAsync("much too long");
+        await Click(page, "Send");
+
+        await Expect(page.GetByLabel("City")).ToHaveAccessibleDescriptionAsync("Enter a city.");
+        await Expect(page.GetByLabel("City")).ToBeFocusedAsync();
+        await Expect(Parcel(page, 2).GetByLabel("Count")).ToHaveAccessibleDescriptionAsync("Between 1 and 9.");
+        await Expect(Parcel(page, 3).GetByLabel("Text")).ToHaveAccessibleDescriptionAsync("At most 10 letters.");
+        await Expect(page.Locator("[aria-invalid]")).ToHaveCountAsync(3);
+
+        // It follows the row, also when the row gets another place.
+        await Click(page, "Remove One");
+        await Expect(Parcel(page, 1).GetByLabel("Count")).ToHaveAccessibleDescriptionAsync("Between 1 and 9.");
+        await Expect(Parcel(page, 2).GetByLabel("Text")).ToHaveAccessibleDescriptionAsync("At most 10 letters.");
+
+        // The method can point out a row itself. The place is the one that it has now.
+        await page.GetByLabel("City").FillAsync("Umeå");
+        await Parcel(page, 1).GetByLabel("Count").FillAsync("1");
+        await Parcel(page, 2).GetByLabel("Text").FillAsync("taken");
+        await Click(page, "Send");
+        await Expect(Parcel(page, 2).GetByLabel("Text")).ToHaveAccessibleDescriptionAsync("The text is taken.");
+        await Expect(Parcel(page, 2).GetByLabel("Text")).ToBeFocusedAsync();
+        await Expect(page.Locator("[aria-invalid]")).ToHaveCountAsync(1);
+
+        // This is about the list, and goes away when it gets a row.
+        await Click(page, "Remove Two");
+        await Click(page, "Remove taken");
+        await Click(page, "Send");
+        await Expect(page.GetByRole(AriaRole.Alert)).ToHaveTextAsync("Add a parcel.");
+        await Click(page, "Add a parcel");
+        await Expect(page.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task A_row_that_is_removed_while_the_form_is_sent_does_not_move_the_errors()
+    {
+        await using var context = await Context("Cases");
+        var page = await Open(context, "/delivery");
+        var answer = new TaskCompletionSource();
+        await page.RouteAsync("**/Shop.Deliver", async route =>
+        {
+            await answer.Task;
+            await route.ContinueAsync();
+        });
+        await Parcel(page, 2).GetByLabel("Count").FillAsync("10");
+        await Click(page, "Send");
+        await Click(page, "Remove One");
+        answer.SetResult();
+
+        await Expect(Parcel(page, 1).GetByLabel("Count")).ToHaveAccessibleDescriptionAsync("Between 1 and 9.");
+        await Expect(page.Locator("[aria-invalid]")).ToHaveCountAsync(1);
+    }
+
+    [Fact]
+    public async Task Files_are_sent_with_the_rest_of_the_form()
+    {
+        await using var visit = await Visit.Open(fixture, "Cases", "/upload");
+        var page = visit.Page;
+        var (photo, files, now, status) = (page.GetByLabel("Photo"), page.GetByLabel("Files"), page.Locator("#now"), page.GetByRole(AriaRole.Status));
+        await Expect(photo).ToHaveAttributeAsync("accept", "image/*");
+        await Expect(photo).Not.ToHaveAttributeAsync("multiple", "");
+        await Expect(files).ToHaveAttributeAsync("accept", ".txt,.csv");
+
+        await page.GetByLabel("Text").FillAsync("Åsa");
+        await photo.SetInputFilesAsync(File("å 1.png", "image/png", "photo"));
+        await files.SetInputFilesAsync([File("a.txt", "text/plain", "first"), File("b.csv", "text/csv", ""), File("c.TXT", "text/plain", "third")]);
+        await Expect(now).ToHaveTextAsync("å 1.png 3");
+        await Expect(page.GetByRole(AriaRole.Listitem).First).ToContainTextAsync("a.txt 5 text/plain");
+        // What the page does with the files is what the field has too.
+        await visit.Button("Leave out a.txt").ClickAsync();
+        Assert.Equal(["b.csv", "c.TXT"], await files.EvaluateAsync<string[]>("field => [...field.files].map(f => f.name)"));
+        await visit.Button("Attach").ClickAsync();
+        await page.GetByLabel("Note").FillAsync("n");
+        await page.GetByLabel("Attachment").SetInputFilesAsync(File("d.bin", "application/octet-stream", "fourth"));
+        await visit.Button("Send").ClickAsync();
+        await Expect(status).ToHaveTextAsync("Åsa: å 1.png (photo), b.csv (), c.TXT (third), d.bin (fourth) n");
+
+        // A method can take a file as it is.
+        await visit.Button("Measure").ClickAsync();
+        await Expect(status).ToHaveTextAsync("10");
+
+        await visit.Button("Undo").ClickAsync();
+        await Expect(now).ToHaveTextAsync("none 0");
+        await Expect(photo).ToHaveValueAsync("");
+        await Expect(files).ToHaveValueAsync("");
+    }
+
+    [Fact]
+    public async Task A_file_that_is_not_allowed_is_an_error_at_its_field()
+    {
+        await using var context = await Context("Cases");
+        var page = await Open(context, "/upload");
+        var (photo, files) = (page.GetByLabel("Photo"), page.GetByLabel("Files"));
+
+        await Click(page, "Send");
+        await Expect(photo).ToHaveAccessibleDescriptionAsync("Choose a photo.");
+        await Expect(photo).ToBeFocusedAsync();
+
+        // The browser only suggests the types, so the user can choose another.
+        await photo.SetInputFilesAsync(File("large.png", "image/png", new('x', 1_501)));
+        await Expect(photo).ToHaveAccessibleDescriptionAsync("");
+        await files.SetInputFilesAsync([File("a.txt", "text/plain", "a"), File("b.exe", "text/plain", "b")]);
+        await Click(page, "Send");
+        await Expect(photo).ToHaveAccessibleDescriptionAsync("Photo can be at most 1.5 kB.");
+        await Expect(files).ToHaveAccessibleDescriptionAsync("Only texts.");
+
+        // They are still chosen, and one that is changed can be sent.
+        await files.SetInputFilesAsync([File("a.txt", "text/plain", "a"), File("b.txt", "text/plain", "b"), File("c.txt", "text/plain", "c")]);
+        await photo.SetInputFilesAsync(File("small.pdf", "application/pdf", "x"));
+        await Click(page, "Send");
+        await Expect(photo).ToHaveAccessibleDescriptionAsync("Photo must be one of these types: image/*.");
+        await Expect(files).ToHaveAccessibleDescriptionAsync("At most 2 files.");
+    }
+
+    [Fact]
+    public async Task A_file_that_is_chosen_before_the_page_is_ready_is_not_lost()
+    {
+        var isChosen = new TaskCompletionSource();
+        await using var visit = await Visit.Open(fixture, "Cases", "/upload", async route =>
+        {
+            await isChosen.Task;
+            await route.ContinueAsync();
+        });
+        await visit.Page.GetByLabel("Photo").SetInputFilesAsync(File("early.png", "image/png", "x"));
+        await visit.Button("Send").ClickAsync();
+        isChosen.SetResult();
+
+        await Expect(visit.Page.GetByRole(AriaRole.Status)).ToHaveTextAsync(": early.png (x)");
+    }
+
+    private static FilePayload File(string name, string type, string text) => new() { Name = name, MimeType = type, Buffer = System.Text.Encoding.UTF8.GetBytes(text) };
+
+    private static ILocator Parcel(IPage page, int number) => page.GetByRole(AriaRole.Region, new() { Name = $"Parcel {number}", Exact = true });
+
+    private static ILocator Group(IPage page, string name) => page.GetByRole(AriaRole.Radiogroup, new() { Name = name });
+
+    private static ILocator Radio(IPage page, string group, string name) => Group(page, group).GetByRole(AriaRole.Radio, new() { Name = name });
+
     private static ILocator Answers(IPage page) => page.GetByRole(AriaRole.Listitem);
 
     private static Task Click(IPage page, string button) =>

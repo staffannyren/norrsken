@@ -40,16 +40,34 @@ internal static class Library
         ["Form.Error"] = "$0.error",
         ["Form.Element"] = "$0.element($1)",
         ["Form.Reset"] = "$0.reset()",
+        ["FormList.Rows"] = "$0.rows",
+        ["FormList.Message"] = "$0.message",
+        ["FormList.Error"] = "$0.error",
+        ["FormList.Add"] = "$0.add($1)",
+        ["FormList.AddButton"] = "$0.addButton($1)",
+        ["FormRow.Value"] = "$0.value",
+        ["FormRow.Index"] = "$0.index",
+        ["FormRow.Remove"] = "$0.remove()",
+        ["FormRow.RemoveButton"] = "$0.removeButton",
         ["Field.Value"] = "$0.value",
         ["Field.Message"] = "$0.message",
         ["Field.Label"] = "$0.label",
         ["Field.Input"] = "$0.input",
         ["Field.Error"] = "$0.error",
+        ["Field.Group"] = "$0.group",
+        ["Field.Radio"] = "$0.radio($1, $equals(T))",
+        ["RadioButton.Input"] = "$0.input",
+        ["RadioButton.Label"] = "$0.label",
         ["Memo.Value"] = "$0.value",
         ["DomEvent.Value"] = "$0.currentTarget.value",
         ["DomEvent.Checked"] = "$0.currentTarget.checked",
         ["DomEvent.Key"] = "($0.key ?? \"\")",
         ["DomEvent.PreventDefault"] = "$0.preventDefault()",
+
+        // A file that the user has chosen.
+        ["IFormFile.FileName"] = "$0.name",
+        ["IFormFile.ContentType"] = "$0.type",
+        ["IFormFile.Length"] = "BigInt($0.size)",
 
         // Text.
         ["String.Length"] = "$0.length",
@@ -481,7 +499,7 @@ internal static class Library
             space = space.ContainingNamespace;
         }
 
-        return space?.Name == "System" || member.ContainingType.ContainingNamespace.ToDisplayString() == "Pageside.CSharp";
+        return space?.Name == "System" || member.ContainingType.Kind() == Kind.File || member.ContainingType.ContainingNamespace.ToDisplayString() == "Pageside.CSharp";
     }
 
     private static string Short(ITypeSymbol type) => type switch
